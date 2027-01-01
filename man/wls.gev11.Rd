@@ -4,7 +4,7 @@
 \alias{wls.gev11}
 \title{Log-scale regression step of the Strupczewski WLS method}
 \usage{
-wls.gev11(xdat, res = NULL, rob = NULL)
+wls.gev11(xdat, res = NULL, rob = NULL, time = seq_along(xdat))
 }
 \arguments{
 \item{xdat}{Numeric data vector.}
@@ -12,6 +12,8 @@ wls.gev11(xdat, res = NULL, rob = NULL)
 \item{res}{Residuals from the location trend fit.}
 
 \item{rob}{If TRUE, uses robust regression (setting "KS2014").}
+
+\item{time}{Observed time indices.}
 }
 \value{
 A list with element \code{sig} (the two coefficients).

@@ -14,7 +14,8 @@ penalty.fun(
   c0 = 0.35,
   c1 = NULL,
   c2 = NULL,
-  q = NULL
+  q = NULL,
+  strict.beta = FALSE
 )
 }
 \arguments{
@@ -27,6 +28,8 @@ penalty.fun(
 \item{pen}{Penalty type.}
 
 \item{p, c0, c1, c2, q}{Hyperparameters for the beta penalty.}
+
+\item{strict.beta}{Assign infinite cost outside active beta support.}
 }
 \value{
 Negative log prior value (scalar).

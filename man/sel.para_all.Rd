@@ -4,7 +4,13 @@
 \alias{sel.para_all}
 \title{Select parameters using goodness-of-fit criterion}
 \usage{
-sel.para_all(xdat, para.sel = NULL, model = NULL, obj.fun = NULL)
+sel.para_all(
+  xdat,
+  para.sel = NULL,
+  model = NULL,
+  obj.fun = NULL,
+  time = seq_along(xdat)
+)
 }
 \arguments{
 \item{xdat}{Numeric vector of data.}
@@ -14,6 +20,8 @@ sel.para_all(xdat, para.sel = NULL, model = NULL, obj.fun = NULL)
 \item{model}{Model name string (e.g., "gev11").}
 
 \item{obj.fun}{Numeric vector of objective values used for tie-breaking.}
+
+\item{time}{Observed time indices.}
 }
 \value{
 A list containing:
@@ -27,6 +35,6 @@ A list containing:
 \description{
 Internal function that selects the best parameter set among
 candidate solutions using a goodness-of-fit measure based on the expected
-vs. observed number of exceedances (see Shin et al., 2025b, JKSS).
+vs. observed number of exceedances (see Shin et al., 2025, JKSS).
 }
 \keyword{internal}

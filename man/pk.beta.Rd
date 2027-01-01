@@ -66,7 +66,10 @@ When \code{q} is \code{NULL} (adaptive mode), the support is
 \eqn{(\max(-1, \hat\xi - c_0),\; \min(0.3, \hat\xi + c_0))} where
 \eqn{\hat\xi} is \code{lme.center[3]}, and
 \eqn{q = p + \min(|\hat\xi| c_1, c_2)} for \eqn{\hat\xi \le -0.05}
-(otherwise \eqn{q = p}). When \code{q} is given (fixed mode), the support
+(otherwise \eqn{q = p}). If the initial shape estimate is at least
+0.5, the adaptive penalty is constant at \code{1e-100} for every
+candidate. The fitting functions warn once in this case.
+When \code{q} is given (fixed mode), the support
 is \code{(min.xi, max.xi)}; this mode is used for the fixed literature
 penalties ("ms", "park", "cannon").
 
@@ -82,9 +85,10 @@ pk.beta(para = c(100, 20, -0.2),
 
 }
 \references{
-Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2025). Generalized method of
-L-moment estimation for stationary and nonstationary extreme value models.
-arXiv preprint arXiv:2512.20385. \doi{10.48550/arXiv.2512.20385}
+Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2026). Generalized method of
+L-moment estimation for hydrological data.
+\emph{Hydrological Sciences Journal}, 71(16), 3586-3604.
+\doi{10.1080/02626667.2026.2729471}
 }
 \seealso{
 \code{\link{pk.norm.stnary}} for the normal penalty,

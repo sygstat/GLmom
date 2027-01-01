@@ -4,8 +4,7 @@
 #' Agrometeorological Station, Chanthaburi province, Thailand (1984-2023).
 #' A Mann-Kendall test indicates a significant increasing trend in the
 #' annual maxima (tau = 0.235, p = 0.033), so this dataset is used for
-#' demonstrating non-stationary (GEV11) estimation; it is the heavy
-#' rainfall application of Shin et al. (2025).
+#' demonstrating non-stationary (GEV11) estimation.
 #'
 #' @format A data frame with 40 rows and 9 columns:
 #' \describe{
@@ -21,11 +20,13 @@
 #' }
 #'
 #' @source Phliu Agrometeorological Station, Thailand.
-#' 
-#' @references 
-#' Shin, Y., Shin, Y., Park, J., & Park, J. S. (2025). Generalized method of L-moment estimation
-#' for stationary and nonstationary extreme value models. arXiv preprint arXiv:2512.20385.
-#' \doi{10.48550/arXiv.2512.20385}
+#'
+#' @references
+#' For the estimation method, see
+#' Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2026). Generalized method of
+#' L-moment estimation for hydrological data.
+#' \emph{Hydrological Sciences Journal}, 71(16), 3586-3604.
+#' \doi{10.1080/02626667.2026.2729471}
 #'
 #' @examples
 #' data(PhliuAgromet)

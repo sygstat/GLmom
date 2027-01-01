@@ -4,7 +4,7 @@
 \alias{trans.gum01}
 \title{Transform non-stationary GEV data to standard Gumbel}
 \usage{
-trans.gum01(xdat, para = NULL, na.ok = FALSE)
+trans.gum01(xdat, para = NULL, na.ok = FALSE, time = seq_along(xdat))
 }
 \arguments{
 \item{xdat}{Numeric vector of data.}
@@ -13,6 +13,8 @@ trans.gum01(xdat, para = NULL, na.ok = FALSE)
 
 \item{na.ok}{If TRUE, invalid (out-of-support) values are returned as NA;
 if FALSE, they are clipped.}
+
+\item{time}{Observed time indices.}
 }
 \value{
 Numeric vector on the standard Gumbel scale.

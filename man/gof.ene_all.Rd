@@ -4,7 +4,13 @@
 \alias{gof.ene_all}
 \title{Goodness-of-fit by number of exceedances}
 \usage{
-gof.ene_all(xdat, vecT = c(5, 10, 20, 40, 80), para = NULL, model = NULL)
+gof.ene_all(
+  xdat,
+  vecT = c(5, 10, 20, 40, 80),
+  para = NULL,
+  model = NULL,
+  time = seq_along(xdat)
+)
 }
 \arguments{
 \item{xdat}{Numeric vector of data.}
@@ -14,6 +20,8 @@ gof.ene_all(xdat, vecT = c(5, 10, 20, 40, 80), para = NULL, model = NULL)
 \item{para}{Parameter vector.}
 
 \item{model}{Model name string.}
+
+\item{time}{Observed time indices.}
 }
 \value{
 Sum of the relative absolute differences.

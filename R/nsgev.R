@@ -1,4 +1,4 @@
-# Shin et al. (2025b) compatibility functions
+# Shin et al. (2025) compatibility functions
 # Non-stationary GEV estimation using L-moments
 
 #' Non-stationary GEV Parameter Estimation
@@ -10,7 +10,9 @@
 #'
 #' This is a convenience wrapper around \code{\link{lme.gev11}}, providing
 #' compatibility with the original nsgev package interface (and with
-#' GLmom v1.x).
+#' GLmom v1.x). The current preliminary trend estimates can differ from
+#' those of the original implementation. To examine estimates conditional
+#' on given slopes, use \code{\link{gev_regression}}.
 #'
 #' @param xdat A numeric vector of data to be fitted (e.g., annual maximum values).
 #' @param ntry Number of attempts for optimization (default 20).

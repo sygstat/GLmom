@@ -20,7 +20,11 @@ glme.gev11(
   q = NULL,
   show = FALSE,
   init.rob = TRUE,
-  glme.pre = NULL
+  glme.pre = NULL,
+  time = seq_along(xdat),
+  pen.weight = 1,
+  strict.beta = FALSE,
+  method = c("BFGS", "support")
 )
 }
 \arguments{
@@ -28,7 +32,12 @@ glme.gev11(
 
 \item{ntry}{Number of attempts for parameter estimation (default 5).}
 
-\item{ftol}{Tolerance for convergence (default 1e-6).}
+\item{ftol}{Convergence tolerance (default 1e-6). For penalized BFGS fits
+the relative tolerance on the objective is
+\code{max(ftol^2, .Machine$double.eps)}. The support solver uses
+\code{ftol^2} limited to the range from 1e-13 to 1e-9 for the objective.
+For \code{pen="no"} it is
+passed to \code{\link{lme.gev11}} as the equation tolerance.}
 
 \item{opt.choose}{Selection criterion among the multi-start solutions:
 "nllh" (default, penalized negative log-likelihood) or "gof"
@@ -61,12 +70,53 @@ See \code{\link{glme.gev}} for the preset values. Set to NULL to use
 (default TRUE).}
 
 \item{glme.pre}{Deprecated (ignored). The WLS pre-estimate is always used.}
+
+\item{time}{Positive, strictly increasing time indices, one per observation.
+Use the original indices for incomplete series, for example, 1, 2, 4.
+Set the origin near the start of the series rather than using calendar
+years directly. The default is the observation number.}
+
+\item{pen.weight}{Positive multiplier of the negative log preference in
+equation (11) of Shin et al. (2026). The default is 1. Use
+\code{"3/n"} to recompute the weight for each sample, including
+after case deletion, or supply a fixed number. For an unpenalized
+fit use \code{pen="no"}.}
+
+\item{strict.beta}{If TRUE, exclude shapes outside the open interval
+of an active built-in beta preference. By default the preference
+outside is \eqn{10^{-100}}, so the cost there also decreases as
+the weight decreases. Inactive adaptive penalties remain constant.
+With strict support a local optimizer may fail at infeasible starts.}
+
+\item{method}{Numerical solver for penalized estimation. The default
+\code{"BFGS"} uses the original multiple starts. With
+\code{"support"}, a positive excess scale above the largest
+endpoint constraint admits all observations. This solver uses
+analytic derivatives between changes of rank and active constraint.
+It requires \code{opt.choose = "nllh"} and beta parameters of at
+least one when active. It tries up to \code{ntry} deterministic
+starts per eligible shape interval after WLS initialization.
+An admissible scalar L-moment solution supplies the first start
+when available. The search uses shapes from -1 + 1e-8 to 1 - 1e-8.
+For the largest nonnegative constraint \eqn{B}, the scale in
+standardized units is \eqn{B+\exp(2t)/(B+\exp(t))}, where
+\eqn{t} is at most 35. The log excess has no fixed lower cutoff.
+A fit close to the boundary can store the limiting observation
+and log distance in \code{endpoint}. An open beta endpoint
+is approached from the interior. A local minimum need not be global.
+With \code{pen = "no"}, both options retain the L-moment solver.}
 }
 \value{
 A list containing:
 \itemize{
   \item para.glme - Proposed GLME estimates (mu0, mu1, sigma0, sigma1, xi).
   \item nllh.glme - Penalized negative log-likelihood of the solution.
+    Only returned on successful optimization.
+  \item beta.status - For \code{pen = "beta"}, \code{"adaptive"} or
+    \code{"fixed"} (if \code{q} is supplied). If the modified WLS estimate
+    of shape is at least 0.5 and \code{q} is unspecified, this is
+    \code{"constant"}. A warning indicates that the penalty is then
+    constant across candidates, even if the optimizer converges.
   \item convergence - 0 if converged, 5 otherwise.
   \item pen, pen_pen.choice - Penalty method (and choice) used.
   \item p_q, c1_c2, c0_c1_c2 - (for beta) hyperparameters used.
@@ -80,6 +130,13 @@ A list containing:
     use \code{\link{lme.gev11}} directly.
   \item precis - (only when \code{pen="no"}) precision of the L-moment
     equation solution.
+  \item solver - For \code{pen="no"}, the equation solver or failure
+    indicator returned by \code{\link{lme.gev11}}.
+  \item beta.outside - TRUE when the fitted shape lies outside an active
+    beta interval. A finite outside cost can allow this. NA if the
+    penalty is inactive, is of another type, or estimation failed.
+  \item pen.weight - Numeric multiplier for the fitted sample.
+  \item time, control, spec - Indices, fitting controls and penalty settings.
   \item data - The input data (used by the plot method).
 }
 The object has class \code{"glme11"}; see \code{\link{GLmom-methods}}.
@@ -94,7 +151,11 @@ the penalized objective (generalized L-moment distance based on the
 asymptotic covariance of the sample L-moments, plus penalty) is
 minimized over (mu0, sigma0, xi) with mu1 and sigma1 held at their
 pre-estimated values. With \code{pen="no"} the result equals the pure
-L-moment method \code{\link{lme.gev11}} of Shin et al. (2025b).
+L-moment method \code{\link{lme.gev11}} of Shin et al. (2025).
+
+For numerical optimization the data are divided by their sample
+standard deviation. The estimates refer to the input units. Trial
+parameters must permit the Gumbel transformation for every observation.
 }
 \examples{
 data(PhliuAgromet)
@@ -108,9 +169,10 @@ print(result$para.glme)  # Proposed GLME estimates
 
 }
 \references{
-Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2025). Generalized method of
-L-moment estimation for stationary and nonstationary extreme value models.
-arXiv preprint arXiv:2512.20385. \doi{10.48550/arXiv.2512.20385}
+Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2026). Generalized method of
+L-moment estimation for hydrological data.
+\emph{Hydrological Sciences Journal}, 71(16), 3586-3604.
+\doi{10.1080/02626667.2026.2729471}
 
 Shin, Y., Shin, Y. & Park, J.-S. (2025). Building nonstationary extreme value
 model using L-moments. Journal of the Korean Statistical Society, 54, 947-970.

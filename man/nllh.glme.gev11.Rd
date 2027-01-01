@@ -17,7 +17,10 @@ nllh.glme.gev11(
   c0 = c0,
   c1 = c1,
   c2 = c2,
-  q = q
+  q = q,
+  time = seq_along(xdat),
+  pen.weight = 1,
+  strict.beta = FALSE
 )
 }
 \arguments{
@@ -46,6 +49,10 @@ nllh.glme.gev11(
 \item{c2}{Beta penalty limit.}
 
 \item{q}{Optional fixed second beta shape parameter.}
+
+\item{time}{Observed time indices.}
+
+\item{pen.weight, strict.beta}{Resolved multiplier and beta support setting.}
 }
 \value{
 Penalized negative log-likelihood value.

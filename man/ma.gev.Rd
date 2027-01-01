@@ -16,25 +16,27 @@ ma.gev(
   bma = FALSE,
   pen = "norm",
   CD = FALSE,
-  remle = FALSE
+  remle = FALSE,
+  shape = NULL,
+  aic = c("legacy", "smooth")
 )
 }
 \arguments{
 \item{data}{A numeric vector of data to be fitted (e.g., annual maxima).}
 
-\item{quant}{The probabilities corresponding to high quantiles to be estimated.
+\item{quant}{A numeric vector of probabilities strictly between 0 and 1.
 Default is c(0.98, 0.99, 0.995).}
 
 \item{weight}{The weighting method name. Options are:
 \itemize{
-  \item 'like', 'like0', 'like1' (default): Likelihood-based weights (AIC)
+  \item 'like', 'like0', 'like1' (default): Likelihood weights at L-moment estimates
   \item 'gLd', 'gLd0', 'gLd1', 'gLd2': Generalized L-moment distance weights
   \item 'med', 'med1', 'med2': Median-based weights
-  \item 'cvt': Conventional AIC weights
+  \item 'cvt': Likelihood weights at fixed-shape maximum likelihood estimates
 }
 Variants with numbers indicate left trimming level (0, 1, or 2).}
 
-\item{numk}{The number of candidate submodels K. Default is 12.}
+\item{numk}{The initial number of candidate submodels K, an integer of at least 2. Default is 12.}
 
 \item{B}{The number of bootstrap samples. Default is 200.}
 
@@ -52,26 +54,48 @@ Default is TRUE.}
 \item{CD}{Logical. Whether to compute Coles-Dixon penalized MLE. Default is FALSE.}
 
 \item{remle}{Logical. Whether to compute restricted MLE. Default is FALSE.}
+
+\item{shape}{Optional increasing vector of fixed candidate shapes in
+(-1, 0.5). Overrides numk. The set is used once without selection or
+refinement. For likelihood weights the L-moment submodels are fitted
+directly. Candidates outside the data support receive zero weight.
+A failed required fit or a grid with no usable candidate raises an error.}
+
+\item{aic}{Weight convention for \code{"like"}, \code{"like0"},
+\code{"like1"} and \code{"cvt"}. The default \code{"legacy"} uses
+\eqn{\exp(-\Delta AIC)} as in earlier releases. Set \code{"smooth"}
+for \eqn{\exp(-\Delta AIC/2)}. For \code{"like"} variants the
+likelihood is evaluated at L-moment estimates and the parameter count
+is the same across candidates. This is a plug-in score. For an
+adaptive grid, the choice can also change subsequent candidate sets.}
 }
 \value{
 A list containing:
 \itemize{
+  \item start - Source of the initial grid, \code{"mle"}, \code{"lme"}
+    or \code{"fixed"}.
   \item mle.hosking - MLE estimates in Hosking style (mu, sigma, xi)
   \item qua.mle - Quantile estimates from MLE
-  \item mle.cov3 - Covariance matrix of MLE (3x3)
+  \item mle.cov3 - Covariance of MLE in the Hosking convention (3x3).
+  \item aic.rule - Exponential weight convention.
+  \item candidates - One row of location, scale and shape per final candidate.
+  \item fixed, convergence - Fixed grid indicator and code (0 success,
+    5 fallback).
   \item qua.se.mle.delta - Standard errors of MLE quantiles (delta method)
   \item lme - L-moment estimates (mu, sigma, xi)
   \item lme.cov3 - Covariance matrix of LME (bootstrap)
   \item qua.lme - Quantile estimates from LME
   \item qua.se.lme.boots - Standard errors of LME quantiles (bootstrap)
-  \item qua.ma - Model-averaged quantile estimates
-  \item w.ma - Weights used for model averaging
+  \item qua.ma - Model-averaged quantile estimates when bma=FALSE
+  \item w.ma - Weights used for model averaging when bma=FALSE
   \item fixw.se.ma - Asymptotic SE under fixed weights
   \item ranw.se.ma - Asymptotic SE under random weights
-  \item surr - Surrogate model parameters (mu, sigma, xi)
+  \item surr - Surrogate GEV parameters in \code{par}. For bma=TRUE,
+  \code{par.bma} gives the additional fit using the Bayesian weights.
   \item pick_xi - Selected xi values for K submodels
   \item qua.bma - (if bma=TRUE) BMA quantile estimates
   \item w.bma - (if bma=TRUE) BMA weights
+  \item pred.se.bma - Predictive standard errors when bma=TRUE and varcom=TRUE
   \item mle.CD - (if CD=TRUE) Coles-Dixon penalized MLE
   \item qua.CD - (if CD=TRUE) Quantile estimates from CD-MLE
   \item remle1 - (if remle=TRUE) Restricted MLE (first constraint)
@@ -99,13 +123,36 @@ The model averaging approach works as follows:
 
 The weighting schemes include:
 \itemize{
-  \item 'like': AIC-based weights using likelihood with fixed xi
+  \item 'like': Likelihood weights at fixed-shape L-moment estimates
   \item 'gLd': Weights based on generalized L-moment distance
   \item 'med': Weights based on median and L-moment distance
-  \item 'cvt': Conventional AIC weights
+  \item 'cvt': Likelihood weights at fixed-shape maximum likelihood estimates
 }
 
-When bma=TRUE, Bayesian model averaging is applied with prior specified by pen.
+For each shape parameter, the converged fit with the smallest negative
+log-likelihood is selected. If none of the starting values gives a
+converged fit, the corresponding shape parameter is omitted. For
+\code{"like"} and its variants, location and scale are then estimated
+by L-moments for each retained shape parameter. These estimates are used
+to calculate both the likelihood weights and the quantiles. If none of
+the fixed-shape fits converges, this method uses the original set of
+shape parameters for L-moment estimation.
+
+The constrained optimizer is started only from points inside the
+parameter bounds. Subtract the sample mean and divide by the sample
+standard deviation before fitting. Location parameters and quantiles
+are shifted back to the original origin. Standard errors and
+covariances are rescaled without a shift. The same likelihood is
+evaluated at the fitted parameters for both the profile and the
+candidate fits. If no admissible maximum likelihood fit is found,
+MLE results are missing and the adaptive grid uses bootstrap L-moment
+estimates. A fixed grid is retained.
+
+When \code{bma = TRUE}, \code{pen} specifies the prior. Adaptive priors
+are available for \code{"like"}, \code{"gLd"}, \code{"med"} and their
+trimmed variants. With \code{"cvt"}, only the uniform prior obtained
+for \code{pen = "norm"} and a nonnegative L-moment estimate of the
+shape parameter is defined.
 }
 \examples{
 # Load example data

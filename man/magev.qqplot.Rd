@@ -23,7 +23,8 @@ The function creates four Q-Q plots:
 \itemize{
   \item Upper left: MLE (Maximum Likelihood Estimation)
   \item Upper right: LME (L-moment Estimation)
-  \item Lower left: Surrogate MA (Model Averaging surrogate)
+  \item Lower left: Surrogate GEV fit using the Bayesian weights when
+  \code{surr$par.bma} is available, or the ordinary MA weights otherwise.
   \item Lower right: REMLE (Restricted MLE, if available)
 }
 

@@ -4,7 +4,7 @@
 \alias{fun.lme.gev11}
 \title{L-moment distance function for GEV11 model}
 \usage{
-fun.lme.gev11(a, xdat = xdat, pretheta = pretheta)
+fun.lme.gev11(a, xdat = xdat, pretheta = pretheta, time = seq_along(xdat))
 }
 \arguments{
 \item{a}{Numeric vector (mu0, sigma0, xi) to optimize.}
@@ -13,6 +13,8 @@ fun.lme.gev11(a, xdat = xdat, pretheta = pretheta)
 
 \item{pretheta}{Full parameter vector (mu0, mu1, sigma0, sigma1, xi)
 from pre-estimation; mu1 and sigma1 are held fixed.}
+
+\item{time}{Observed time indices.}
 }
 \value{
 Numeric vector of length 3 of L-moment equation residuals.
@@ -22,6 +24,7 @@ Computes the vector of differences between the population
 L-moments of the standard Gumbel distribution and the sample L-moments
 of the data transformed by \code{\link{trans.gum01}} under the current
 GEV11 parameters. Solving this system equal to zero gives the L-moment
-estimates (Shin et al., 2025b).
+estimates (Shin et al., 2025). If any transformed observation is
+nonfinite, all three residuals are set to 1e6.
 }
 \keyword{internal}

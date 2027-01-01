@@ -4,7 +4,7 @@
 \alias{quagev.NS}
 \title{Quantile function for non-stationary GEV models}
 \usage{
-quagev.NS(f = NULL, para = NULL, nsample = NULL, model = NULL)
+quagev.NS(f = NULL, para = NULL, nsample = NULL, model = NULL, time = NULL)
 }
 \arguments{
 \item{f}{Probability (or vector of probabilities) for quantile calculation.}
@@ -14,25 +14,35 @@ quagev.NS(f = NULL, para = NULL, nsample = NULL, model = NULL)
 \item{nsample}{Number of time points (sample size).}
 
 \item{model}{Model type: "gev11", "gev10", "gev20", "gev01", or "gev00"/"gev".}
+
+\item{time}{Optional vector of time points for a nonstationary model.
+If supplied, nsample can be omitted.}
 }
 \value{
-A matrix of quantiles (nsample x length(f)) or a vector if f is scalar.
+For a non-stationary model, a matrix with one row per time point
+  and one column per probability, or a vector of length \code{nsample}
+  for a single probability. For a stationary model, a vector of length
+  \code{length(f)}.
 }
 \description{
-Calculates quantiles for non-stationary GEV models including GEV11,
-GEV10, GEV20, and stationary GEV00.
+Calculates quantiles for GEV11, GEV10, GEV20, GEV01 and stationary GEV00.
+For a zero shape parameter, the Gumbel quantile is
+\code{mu(t) - sigma(t) * log(-log(f))}.
 }
 \examples{
 # GEV11 model: time-varying quantiles
 para <- c(84.55, 1.03, 2.91, 0.009, -0.08)  # mu0, mu1, sigma0, sigma1, xi
 q99 <- quagev.NS(f = 0.99, para = para, nsample = 53, model = "gev11")
 print(q99)
+# Gumbel model with a linear trend in location and unit scale
+quagev.NS(0.99, c(0, 1, 0, 0, 0), nsample = 3, model = "gev11")
 
 }
 \references{
-Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2025). Generalized method of
-L-moment estimation for stationary and nonstationary extreme value models.
-arXiv preprint arXiv:2512.20385. \doi{10.48550/arXiv.2512.20385}
+Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2026). Generalized method of
+L-moment estimation for hydrological data.
+\emph{Hydrological Sciences Journal}, 71(16), 3586-3604.
+\doi{10.1080/02626667.2026.2729471}
 }
 \seealso{
 \code{\link{glme.gev11}} for non-stationary GEV estimation,

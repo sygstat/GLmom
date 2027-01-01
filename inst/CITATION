@@ -1,19 +1,49 @@
 bibentry(
+  bibtype  = "Manual",
+  title    = paste0("{GLmom}: ", meta$Title),
+  author   = c(
+    person("Yonggwan", "Shin"),
+    person("Seokkap", "Ko"),
+    person("Yire", "Shin"),
+    person("Jeong-Soo", "Park")
+  ),
+  year     = "2026",
+  note     = paste("R package version", meta$Version),
+  doi      = "10.32614/CRAN.package.GLmom",
+  url      = "https://CRAN.R-project.org/package=GLmom",
+  header   = "Please cite GLmom and the papers relevant to the methods used."
+)
+
+bibentry(
   bibtype  = "Article",
-  title    = "Generalized method of L-moment estimation for stationary and nonstationary extreme value models",
+  title    = "Generalized method of {L}-moment estimation for hydrological data",
   author   = c(
     person("Yonggwan", "Shin"),
     person("Yire", "Shin"),
     person("Jihong", "Park"),
     person("Jeong-Soo", "Park")
   ),
+  year     = "2026",
+  journal  = "Hydrological Sciences Journal",
+  volume   = "71",
+  number   = "16",
+  pages    = "3586--3604",
+  doi      = "10.1080/02626667.2026.2729471"
+)
+
+bibentry(
+  bibtype  = "Article",
+  title    = "Building nonstationary extreme value model using {L}-moments",
+  author   = c(
+    person("Yire", "Shin"),
+    person("Yonggwan", "Shin"),
+    person("Jeong-Soo", "Park")
+  ),
   year     = "2025",
-  journal  = "arXiv preprint",
-  volume   = "arXiv:2512.20385",
-  doi      = "10.48550/arXiv.2512.20385",
-  url      = "https://arxiv.org/abs/2512.20385",
-  note     = "Submitted to journal",
-  header   = "To cite GLmom in publications use:"
+  journal  = "Journal of the Korean Statistical Society",
+  volume   = "54",
+  pages    = "947--970",
+  doi      = "10.1007/s42952-025-00325-3"
 )
 
 bibentry(
@@ -29,6 +59,5 @@ bibentry(
   volume   = "40",
   number   = "2",
   pages    = "47",
-  doi      = "10.1007/s00477-025-03167-x",
-  url      = "https://doi.org/10.1007/s00477-025-03167-x"
+  doi      = "10.1007/s00477-025-03167-x"
 )

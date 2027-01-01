@@ -4,7 +4,14 @@
 \alias{lme.gev11}
 \title{L-moment parameter estimation for the non-stationary GEV11 model}
 \usage{
-lme.gev11(xdat, ntry = 5, ftol = 1e-05, show = FALSE)
+lme.gev11(
+  xdat,
+  ntry = 5,
+  ftol = 1e-05,
+  show = FALSE,
+  time = seq_along(xdat),
+  init.rob = TRUE
+)
 }
 \arguments{
 \item{xdat}{A numeric vector of data to be fitted.}
@@ -15,6 +22,13 @@ lme.gev11(xdat, ntry = 5, ftol = 1e-05, show = FALSE)
 \item{ftol}{Function tolerance for the solver (default 1e-5).}
 
 \item{show}{If TRUE, prints the precision and parameters of each try.}
+
+\item{time}{Positive, strictly increasing time indices, one per observation.
+Use the original indices for incomplete series, for example, 1, 2, 4.
+Set the origin near the start of the series rather than using calendar
+years directly. The default is the observation number.}
+
+\item{init.rob}{Use robust regression for the preliminary trend.}
 }
 \value{
 A list containing:
@@ -23,6 +37,10 @@ A list containing:
     If no solution is found, the WLS pre-estimate is returned.
   \item precis - Precision (mean absolute residual of the L-moment
     equations) of the selected solution.
+  \item time, para.wls, convergence - Indices, modified WLS estimates and
+    code (zero for success, five for fallback).
+  \item solver - "Broyden", "scalar" for a verified recovery or
+    "failed" if both searches failed.
   \item data - The input data (used by the plot method).
 }
 The object has class \code{"lme11"}; see \code{\link{GLmom-methods}}.
@@ -30,17 +48,30 @@ The object has class \code{"lme11"}; see \code{\link{GLmom-methods}}.
 \description{
 Estimates the parameters of the non-stationary GEV11 model
 (mu(t) = mu0 + mu1*t, sigma(t) = exp(sigma0 + sigma1*t), constant xi)
-by the pure L-moment method of Shin et al. (2025b, JKSS).
+by the pure L-moment method of Shin et al. (2025, JKSS).
 Starting from the WLS pre-estimate of \code{\link{strup.gev11}},
 the three L-moment equations (matching the sample L-moments of the
 Gumbel-transformed data with the population L-moments of the standard
 Gumbel distribution) are solved by Broyden's method for
 (mu0, sigma0, xi), and the best solution is chosen by a goodness-of-fit
-measure.
+measure. If these attempts fail, two nested scalar searches solve the
+same equations at the fixed WLS slopes. This recovery uses the
+transformed L-skewness calculation of \code{\link{lme.gev}}. All
+observations must lie in the fitted support. The three L-moments are
+checked in the original units against the standard Gumbel targets
+(maximum absolute discrepancy at most \eqn{10^{-8}}). The original
+mean absolute error criterion with rounded constants must also pass.
+The scalar solver can store the limiting observation and log distance
+to the endpoint in \code{endpoint}. Use \code{\link{gev_support}} on
+the fitted object when a boundary rounds to the observed value.
 
 This function replaces \code{\link{gado.prop_11}} of GLmom v1.x
 (renamed in v2.0.0, with slightly changed input/output).
 It is also equivalent to \code{glme.gev11(xdat, pen="no")}.
+
+The solver uses observations divided by their sample standard deviation.
+The fitted parameters are reported in the original units. A solution
+must permit the Gumbel transformation for every observation.
 }
 \examples{
 \donttest{

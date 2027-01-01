@@ -170,7 +170,8 @@ magev.ksensplot <- function(data = NULL, q.cut = 0.6, mink = 4,
 #' \itemize{
 #'   \item Upper left: MLE (Maximum Likelihood Estimation)
 #'   \item Upper right: LME (L-moment Estimation)
-#'   \item Lower left: Surrogate MA (Model Averaging surrogate)
+#'   \item Lower left: Surrogate GEV fit using the Bayesian weights when
+#'   \code{surr$par.bma} is available, or the ordinary MA weights otherwise.
 #'   \item Lower right: REMLE (Restricted MLE, if available)
 #' }
 #'
@@ -198,6 +199,8 @@ magev.ksensplot <- function(data = NULL, q.cut = 0.6, mink = 4,
 #'
 #' @export
 magev.qqplot <- function(data = NULL, zx = NULL) {
+  if (length(zx$mle.hosking)!=3L || any(!is.finite(zx$mle.hosking)))
+    stop("The four-panel Q-Q plot requires an admissible maximum likelihood fit.")
 
   oldpar <- graphics::par(no.readonly = TRUE)
   on.exit(graphics::par(oldpar))
@@ -208,8 +211,10 @@ magev.qqplot <- function(data = NULL, zx = NULL) {
   graphics::par(mfrow = c(2, 2))
   minx <- min(dat) * 0.95
 
+  bma <- !is.null(zx$surr$par.bma)
+  surrogate.par <- if (bma) zx$surr$par.bma else zx$surr$par
   maxp <- lmomco::quagev(max(qorg), lmomco::vec2par(zx$mle.hosking, 'gev'))
-  maxb <- lmomco::quagev(max(qorg), lmomco::vec2par(zx$surr$par, 'gev'))
+  maxb <- lmomco::quagev(max(qorg), lmomco::vec2par(surrogate.par, 'gev'))
   maxx <- max(dat, maxp, maxb) * 1.2
 
   graphics::plot(lmomco::quagev(qorg, lmomco::vec2par(zx$mle.hosking, 'gev')),
@@ -224,9 +229,9 @@ magev.qqplot <- function(data = NULL, zx = NULL) {
                  xlim = c(minx, maxx), ylim = c(minx, maxx), pch = 16)
   graphics::abline(0, 1, col = 4)
 
-  graphics::plot(lmomco::quagev(qorg, lmomco::vec2par(zx$surr$par, 'gev')),
+  graphics::plot(lmomco::quagev(qorg, lmomco::vec2par(surrogate.par, 'gev')),
                  sort(dat),
-                 ylab = "Empirical", xlab = "model GEV", main = "surr.ma",
+                 ylab = "Empirical", xlab = "model GEV", main = if (bma) "surr.bma" else "surr.ma",
                  xlim = c(minx, maxx), ylim = c(minx, maxx), pch = 16)
   graphics::abline(0, 1, col = 4)
 

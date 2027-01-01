@@ -7,9 +7,15 @@
 #' @description
 #' Estimates the parameters of the non-stationary GEV11 model by the
 #' quantile-based GN16 method (Gilleland and Katz, 2016; as adapted in
-#' Shin et al., 2025b), with both the original and the modified
-#' specification returned.
+#' Shin et al., 2025), with both the original and the modified
+#' specification returned. A centered residual indistinguishable from
+#' zero at working precision prevents log-scale regression, as in
+#' \code{\link{strup.gev11}}.
 #'
+#' @param time Positive, strictly increasing time indices, one per observation.
+#'   Use the original indices for incomplete series, for example, 1, 2, 4.
+#'   Set the origin near the start of the series rather than using calendar
+#'   years directly. The default is the observation number.
 #' @param xdat A numeric vector of data to be fitted.
 #' @param rob If TRUE, uses robust regression in the internal steps
 #'   (default FALSE).
@@ -40,21 +46,22 @@
 #' print(result$para.gado.org)
 #'
 #' @export
-GN16.gev11 = function(xdat, rob=FALSE){
+GN16.gev11 = function(xdat, rob=FALSE, time=seq_along(xdat)){
+ .check_time(xdat, time)
 
- year=seq(1,length(xdat))
+ year <- time
  reg.dat=data.frame( cbind(year, xdat) )
 
  mu.init= lm(xdat~year, reg.dat)$coefficients
 
  orig.para=c(mu.init[1],mu.init[2], 1,.1,0)
 
- qlist= make.qmax.gev11(xdat, orig.para=orig.para, rob=rob)
+ qlist= make.qmax.gev11(xdat, orig.para=orig.para, rob=rob, time=time)
 
  orig.para=c(mu.init[1],mu.init[2], qlist$sig0, qlist$sig1, 0)
 
  time.m.gev11(qmax=qlist$qmax, orig.para=orig.para,
-              rob=rob)
+              rob=rob, time=time)
 }
 
 #-----------------------------------------------------
@@ -69,24 +76,23 @@ GN16.gev11 = function(xdat, rob=FALSE){
 #' @param rob If TRUE, uses robust regression.
 #' @return A list with sig0, sig1, and qmax.
 #' @keywords internal
-make.qmax.gev11 =function(xdat=NULL, orig.para=NULL, rob=FALSE)
+#' @param time Observed time indices.
+make.qmax.gev11 =function(xdat=NULL, orig.para=NULL, rob=FALSE, time=seq_along(xdat))
 {
   z=list()
   ns = length(xdat)
-  year= seq(1,ns)
+  year <- time
 
   res = xdat - (orig.para[1] + orig.para[2]* year)
   mres= mean(res)
-  res.pr = abs(res - mres)
-
-  lres.pr=log(res.pr)
+  lres.pr <- .log_abs_residual(res-mres,xdat)
   sig.dat=data.frame( cbind(year, lres.pr) )
 
   if(rob==FALSE){
     sig.lm= lm(lres.pr~year, sig.dat)$coefficients
 
   }else{
-    sig.lm= lmrob(lres.pr~year, sig.dat)$coefficients
+    sig.lm <- .checked_robust(lmrob(lres.pr~year, sig.dat, k.max=2000L))
   }
 
   z$sig0 = sig.lm[1]
@@ -126,11 +132,12 @@ make.qmax.gev11 =function(xdat=NULL, orig.para=NULL, rob=FALSE)
 #' @param rob If TRUE, uses robust regression for the location trend.
 #' @return A list with para.gado.org and para.gado.mdfy.
 #' @keywords internal
-time.m.gev11 = function(qmax=NULL, orig.para=NULL, rob=FALSE){
+#' @param time Observed time indices.
+time.m.gev11 = function(qmax=NULL, orig.para=NULL, rob=FALSE, time=seq_along(qmax)){
 
   z=list()
   ns=length(qmax)
-  year=seq(1,ns)
+  year <- time
 
   sig0=orig.para[3]
   sig1=orig.para[4]
@@ -140,24 +147,12 @@ time.m.gev11 = function(qmax=NULL, orig.para=NULL, rob=FALSE){
 
   if( xi <= -0.5) xi = -0.499
 
-  cd = sqrt( (xi^2) /( gamma(1+2*xi) - gamma(1+xi)^2 ) )
-  alpha_t = exp(sig0 +sig1*year) * cd
-  mu.gado = ( -( 1-gamma(1+ xi) )*alpha_t/xi
-              + orig.para[1]+ orig.para[2]*year )
-
-  #------------------------------
-  nh=round((ns/2))
-  mu.gado[nh-1] = mu.gado[nh-1] + 0.02
-  mu.gado[nh+1] = mu.gado[nh+1] - 0.02
-
-  mu.data= data.frame( cbind(year, mu.gado) )
-  if(rob==TRUE){
-    loc.gado =lmrob(mu.gado~year, mu.data)$coefficients
-
-  }else{
-    loc.gado =lm(mu.gado~year, mu.data)$coefficients
-  }
-
+  cd <- if (abs(xi) < 1e-7) sqrt(6) / pi else
+    abs(xi) / (gamma(1 + xi) * sqrt(.exp_delta(lgamma(1 + 2*xi) - 2*lgamma(1 + xi))))
+  alpha_t <- exp(sig0 + sig1 * year) * cd
+  mu.gado <- .gev_factors(xi)$delta * alpha_t + orig.para[1] + orig.para[2] * year
+  nh <- year[round(ns/2)]
+  loc.gado <- .gev11_trend(mu.gado, year, rob)
   alpha0 = log(cd) + sig0
 
   z$para.gado.org= c(loc.gado, alpha0, sig1, xi)

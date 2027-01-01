@@ -28,7 +28,9 @@ J. Korean Stat. Soc.).
 
 This is a convenience wrapper around \code{\link{lme.gev11}}, providing
 compatibility with the original nsgev package interface (and with
-GLmom v1.x).
+GLmom v1.x). The current preliminary trend estimates can differ from
+those of the original implementation. To examine estimates conditional
+on given slopes, use \code{\link{gev_regression}}.
 }
 \examples{
 data(PhliuAgromet)

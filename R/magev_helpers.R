@@ -7,351 +7,6 @@
 # 40(2), 47. https://doi.org/10.1007/s00477-025-03167-x
 
 
-#' MLE for GEV distribution using constrained optimization
-#'
-#' @description Internal function that computes maximum likelihood estimates
-#' of GEV parameters using the Rsolnp constrained optimizer with multiple
-#' random starting points.
-#'
-#' @param xdat Numeric vector of data.
-#' @param ntry Number of random starting points for optimization. Default is 5.
-#'
-#' @return A list containing:
-#' \describe{
-#'   \item{nsample}{Sample size}
-#'   \item{conv}{Convergence status (0 = success)}
-#'   \item{nllh}{Negative log-likelihood at the optimum}
-#'   \item{mle}{MLE estimates (mu, sigma, xi) in Hosking style}
-#' }
-#'
-#' @keywords internal
-gev.max <- function(xdat, ntry = 5) {
-  z <- list()
-  k <- list()
-  n <- ntry
-
-  nsample <- length(xdat)
-  z$nsample <- nsample
-
-  init <- matrix(0, nrow = ntry, ncol = 3)
-  init <- init.gevmax(xdat, ntry)
-  upsig <- sqrt(var(xdat)) * 5
-  upmu <- abs(mean(xdat)) * 3
-
-  gev.lik.max <- function(a) {
-    mu <- a[1]
-    sc <- a[2]
-    xi <- a[3]
-
-    y <- (xdat - mu) / sc
-    y <- 1 - xi * y  # Hosking style
-
-    for (i in 1:nsample) {
-      y[i] <- max(0, y[i], na.rm = TRUE)
-    }
-
-    if (any(y <= 0) || any(sc <= 0))
-      return(10^6)
-
-    if (abs(xi) >= 10^(-5)) {
-      ooxi <- 1 / xi
-    } else {
-      ooxi <- sign(xi) * 10^5
-    }
-
-    zz <- nsample * (log(sc)) + sum(exp(ooxi * log(y))) + sum(log(y) * (1 - (ooxi)))
-    return(zz)
-  }
-
-  tryCatch(
-    for (i in 1:nrow(init)) {
-      value <- try(solnp(init[i, ], fun = gev.lik.max,
-                         LB = c(-upmu, 0, -1), UB = c(upmu, upsig, 1),
-                         control = list(trace = 0, outer.iter = 10,
-                                        delta = 1.e-6, inner.iter = 200, tol = 1.e-5)))
-
-      if (is(value)[1] == "try-error") {
-        k[[i]] <- list(value = 10^6)
-      } else {
-        k[[i]] <- value
-      }
-    }
-  )
-
-  optim_value <- data.frame(num = 1:n, value = sapply(k, function(x) x$value[which.min(x$value)]))
-  optim_table1 <- optim_value[order(optim_value$value), ]
-  selc_num <- optim_table1[1, "num"]
-
-  x <- k[[selc_num]]
-
-  z$conv <- x$convergence
-  z$nllh <- x$value[which.min(x$value)]
-  z$mle <- x$par
-
-  return(z)
-}
-
-
-#' @noRd
-init.gevmax <- function(data = NULL, ntry = NULL) {
-  if (ntry < 2) ntry <- 2
-  n <- ntry
-  init <- matrix(NA, ntry, 3)
-
-  lmom_init <- lmoms(data, nmom = 3)
-  lmom_est <- pargev(lmom_init)
-
-  init[1, 1] <- lmom_est$para[1]
-  init[1, 2] <- lmom_est$para[2]
-  init[1, 3] <- lmom_est$para[3]
-
-  maxm1 <- ntry
-  maxm2 <- maxm1 - 1
-  init[2:maxm1, 1] <- init[1, 1] + rnorm(n = maxm2, mean = 0, sd = 5)
-  init[2:maxm1, 2] <- init[1, 2] + rnorm(n = maxm2, mean = 3, sd = 3)
-  init[2:maxm1, 3] <- runif(n = maxm2, min = -0.45, max = 0.4)
-  init[2:maxm1, 2] <- pmax(0.1, init[2:maxm1, 2])
-
-  return(init)
-}
-
-
-#' GEV parameter estimation with fixed shape parameter (MAGEV internal)
-#'
-#' @description Internal function that estimates GEV location and scale
-#' parameters given a fixed shape parameter, using L-moment equations.
-#'
-#' @param lmom L-moments object from \code{lmomco::lmoms()}.
-#' @param xifix Fixed shape parameter value. Default is 0.1.
-#' @param checklmom Logical. Whether to check L-moment validity. Default is TRUE.
-#' @param ... Additional arguments (unused).
-#'
-#' @return A list with components:
-#' \describe{
-#'   \item{type}{Character "gev"}
-#'   \item{para}{Numeric vector of GEV parameters (mu, sigma, xi)}
-#'   \item{source}{Character "pargev"}
-#' }
-#'
-#' @keywords internal
-pargev.xifix <- function(lmom, xifix = 0.1, checklmom = TRUE, ...) {
-  para <- rep(NA, 3)
-  G <- xifix
-  para[3] <- G
-
-  if (length(lmom$lambdas[1]) == 0) {
-    lmom <- lmorph(lmom)
-  }
-
-  SMALL <- 1e-05
-  if (abs(G) < SMALL) {
-    para[1:2] <- pargum(lmom)$para
-    return(list(type = "gev", para = para, source = "pargev"))
-  }
-
-  GAM <- exp(lgamma(1 + G))
-  para[2] <- lmom$lambdas[2] * G / (GAM * (1 - 2^(-G)))
-  para[1] <- lmom$lambdas[1] - para[2] * (1 - GAM) / G
-
-  return(list(type = "gev", para = para, source = "pargev"))
-}
-
-
-#' MLE with return level and delta method SE
-#'
-#' @description Internal function that computes GEV MLE using both
-#' constrained optimization (solnp) and ismev::gev.fit, selects the
-#' better fit, and returns the covariance matrix for delta method SE.
-#'
-#' @param data Numeric vector of data.
-#' @param ntry Number of optimization attempts. Default is 5.
-#' @param quant Numeric vector of probabilities for quantile estimation.
-#'
-#' @return A list containing:
-#' \describe{
-#'   \item{nllh}{Negative log-likelihood}
-#'   \item{mle}{MLE estimates (mu, sigma, xi) in Hosking style}
-#'   \item{qua.mle}{Quantile estimates at \code{quant} probabilities}
-#'   \item{data}{Input data}
-#'   \item{cov}{3x3 covariance matrix from MLE}
-#'   \item{quant}{Input quantile probabilities}
-#' }
-#'
-#' @keywords internal
-gev.rl.delta <- function(data, ntry = 5, quant) {
-  zg <- list()
-  numq <- length(quant)
-
-  kmle.h <- gev.max(data, ntry = ntry)
-
-  kmle.coles <- gev.fit(data, show = FALSE)
-
-  if (kmle.h$nllh < kmle.coles$nllh) {
-    if (abs(kmle.h$mle[3]) >= 0.49) kmle.h$mle[3] <- sign(kmle.h$mle[3]) * 0.49
-    better <- tryCatch(gev.fit(data, show = FALSE, muinit = kmle.h$mle[1],
-                               siginit = kmle.h$mle[2], shinit = -kmle.h$mle[3]))
-
-    better.mle <- better$mle
-    better.mle[3] <- -better$mle[3]
-  } else {
-    better <- kmle.coles
-    better.mle <- kmle.coles$mle
-    better.mle[3] <- -kmle.coles$mle[3]
-  }
-
-  if (abs(better.mle[3]) >= 1) {
-    better.mle[3] <- sign(better.mle[3]) * 0.98
-  }
-
-  savem <- vec2par(better.mle, 'gev')
-  zg$nllh <- better$nllh
-  zg$mle <- better.mle
-  zg$qua.mle <- quagev(quant[1:numq], savem)
-  zg$data <- data
-  zg$cov <- better$cov
-  zg$quant <- quant
-
-  return(zg)
-}
-
-
-#' Initialize parameters for GEV with fixed xi
-#'
-#' @description Internal function that generates initial (mu, sigma) values
-#' for optimization with fixed shape parameter, using Gumbel L-moment estimates
-#' and random perturbations.
-#'
-#' @param data Numeric vector of data.
-#' @param ntry Number of initial parameter sets to generate.
-#'
-#' @return A matrix with \code{ntry} rows and 2 columns (mu, sigma).
-#'
-#' @keywords internal
-ginit.xifix <- function(data, ntry) {
-  initx <- matrix(0, nrow = ntry, ncol = 2)
-
-  lmom_init <- lmoms(data, nmom = 5)
-  lmom_est <- pargum(lmom_init, checklmom = TRUE)
-
-  initx[1, 1] <- lmom_est$para[1]
-  initx[1, 2] <- lmom_est$para[2]
-
-  maxm1 <- ntry
-  maxm2 <- maxm1 - 1
-  initx[2:maxm1, 1] <- initx[1, 1] + rnorm(n = maxm2, mean = 0, sd = 7)
-  initx[2:maxm1, 2] <- initx[1, 2] + rnorm(n = maxm2, mean = 2, sd = 2)
-  initx[2:maxm1, 2] <- pmax(0.1, initx[2:maxm1, 2])
-
-  return(initx)
-}
-
-
-#' MLE for GEV with fixed shape parameter (single candidate)
-#'
-#' @description Internal function that computes MLE of GEV location and scale
-#' parameters with a fixed shape parameter using L-BFGS-B optimization.
-#' Optionally computes Prescott-Walden Hessian for variance estimation.
-#'
-#' @param xdat Numeric vector of data.
-#' @param xifix Fixed shape parameter value. Default is -0.1.
-#' @param ntry Number of optimization attempts. Default is 5.
-#' @param varcom Logical. If TRUE, computes Prescott-Walden covariance matrix.
-#'
-#' @return A list of class "gev.xifix" containing:
-#' \describe{
-#'   \item{conv}{Convergence status (0 = success)}
-#'   \item{nllh}{Negative log-likelihood at the optimum}
-#'   \item{mle}{MLE estimates (mu, sigma, xi)}
-#'   \item{cov}{2x2 covariance matrix (if \code{varcom=TRUE})}
-#' }
-#'
-#' @keywords internal
-gev.xifix.sing <- function(xdat = NULL, xifix = -0.1, ntry = 5, varcom = NULL) {
-  zx <- list()
-  kx <- list()
-  value <- list()
-
-  init.xi <- matrix(0, nrow = ntry, ncol = 2)
-  init.xi <- ginit.xifix(xdat, ntry)
-  xi <- xifix
-
-  upsig <- diff(quantile(xdat, probs = c(0.25, 0.75))) * 5
-  upmu <- abs(median(xdat)) * 3
-
-  tryCatch(
-    for (itry in 1:nrow(init.xi)) {
-      value <- try(optim(init.xi[itry, ], fn = gev.xilik2,
-                         lower = c(-upmu, 0), upper = c(upmu, upsig),
-                         method = "L-BFGS-B",
-                         xifix = xifix, xdat = xdat))
-
-      if (is(value)[1] == "try-error") {
-        kx[[itry]] <- list(value = 10^6)
-      } else {
-        kx[[itry]] <- value
-      }
-    }
-  )
-
-  optim_value <- data.frame(num = 1:ntry, value = sapply(kx, function(x) x$value[which.min(x$value)]))
-  optim_table1 <- optim_value[order(optim_value$value), ]
-  selc_num <- optim_table1[1, "num"]
-
-  x <- kx[[selc_num]]
-
-  zx$conv <- x$convergence
-  zx$nllh <- x$value[which.min(x$value)]
-
-  if (zx$conv != 0) {
-    zx$mle <- NA
-  } else {
-    zx$mle <- x$par
-    zx$mle[3] <- xifix
-    if (varcom == TRUE) {
-      Hess <- PrescottW(par2 = x$par, xifix = xifix, nsam = length(xdat))
-      if (is.na(Hess[1, 1])) {
-        zx$cov <- matrix(NA, 2, 2)
-      } else if (det(Hess) <= 0) {
-        zx$cov <- matrix(NA, 2, 2)
-      } else {
-        zx$cov <- solve(Hess)
-      }
-    }
-  }
-
-  class(zx) <- "gev.xifix"
-  return(zx)
-}
-
-
-#' Prescott-Walden expected information matrix for GEV with fixed xi
-#'
-#' @description Internal function that computes the Prescott-Walden expected
-#' information (Hessian) matrix for GEV parameters (mu, sigma) with fixed xi.
-#'
-#' @param par2 Numeric vector of (mu, sigma) estimates.
-#' @param xifix Fixed shape parameter value.
-#' @param nsam Sample size.
-#'
-#' @return A 2x2 expected information matrix.
-#'
-#' @keywords internal
-PrescottW <- function(par2 = NULL, xifix = NULL, nsam = NULL) {
-  sig <- par2[2]
-  xi <- xifix
-  Hess <- matrix(NA, 2, 2)
-
-  if (xi < 0.5) {
-    pw <- (1 - xi)^2 * gamma(1 - 2 * xi)
-    Hess[1, 1] <- nsam * pw / (sig^2)
-    Hess[2, 2] <- nsam * (1 - 2 * gamma(2 - xi) + pw) / (sig^2 * xi^2)
-    Hess[1, 2] <- nsam * (pw - gamma(2 - xi)) / (sig^2 * xi)
-    Hess[2, 1] <- Hess[1, 2]
-  }
-
-  return(Hess)
-}
-
 
 #' Construct covariance matrix C for model averaging SE
 #'
@@ -425,65 +80,6 @@ cons.MatC <- function(mywt, cov22, quant) {
   return(zz)
 }
 
-
-#' GEV negative log-likelihood with fixed xi (wrapper)
-#'
-#' @description Internal wrapper function that calls \code{gev.xilik()}.
-#'
-#' @param a Numeric vector of (mu, sigma).
-#' @param xifix Fixed shape parameter value.
-#' @param xdat Numeric vector of data.
-#'
-#' @return Negative log-likelihood value (scalar).
-#'
-#' @keywords internal
-gev.xilik2 <- function(a, xifix = xifix, xdat = xdat) {
-  gev.xilik(a, xifix = xifix, xdat = xdat)
-}
-
-
-#' GEV negative log-likelihood with fixed xi
-#'
-#' @description Internal function that computes the negative log-likelihood
-#' for the GEV distribution with a fixed shape parameter (Hosking parameterization).
-#'
-#' @param a Numeric vector of (mu, sigma).
-#' @param xifix Fixed shape parameter value.
-#' @param xdat Numeric vector of data.
-#'
-#' @return Negative log-likelihood value (scalar). Returns 10^6 if invalid.
-#'
-#' @keywords internal
-gev.xilik <- function(a, xifix = NULL, xdat = NULL) {
-  mu <- a[1]
-  sc <- a[2]
-  xi <- xifix
-
-  if (sc <= 0) return(10^6)
-
-  nsam <- length(xdat)
-  y <- rep(0, nsam)
-  y <- (xdat - mu) / sc
-  y <- 1 - xi * y  # Hosking style
-
-  for (i in 1:nsam) {
-    y[i] <- max(0, y[i], na.rm = TRUE)
-  }
-
-  if (any(y <= 0)) return(10^6)
-
-  if (abs(xi) >= 10^(-5)) {
-    ooxi <- 1 / xi
-  } else {
-    ooxi <- sign(xi) * 10^5
-  }
-
-  b2 <- sum(log(y)) * (1 - ooxi)
-  b3 <- sum(exp(ooxi * log(y)))
-
-  nllh <- nsam * (log(sc)) + b2 + b3
-  return(nllh)
-}
 
 
 #' L-moment estimation with bootstrap standard errors
@@ -741,8 +337,11 @@ delta.gev <- function(gevf3 = NULL, mle3i = NULL, cov2i = NULL,
     mle <- gevf3$mle
     xi <- mle[3]
     sig <- mle[2]
-    d12 <- cbind(rep(1, numq), (1 - yp^(xi)) / xi)
-    d3 <- sig * (1 - yp^(xi)) / (xi^2) + sig * (yp^(xi)) * log(yp) / xi
+    g <- -log(-log(quant))
+    d12 <- cbind(rep(1, numq), .gev_quantile_factor(quant, xi))
+    d3 <- if (abs(xi) < 1e-6) {
+      sig * g^2 * (-0.5 + xi * g / 3 - xi^2 * g^2 / 8)
+    } else sig * (.exp_delta(-xi * g) + xi * g * exp(-xi * g)) / xi^2
     delta3 <- cbind(d12, d3)
 
     for (iq in 1:numq) {
@@ -766,8 +365,8 @@ delta.gev <- function(gevf3 = NULL, mle3i = NULL, cov2i = NULL,
   deltaj <- matrix(NA, 2, numq)
 
   for (id in 1:length(quant)) {
-    deltai[1:2, id] <- c(1, (1 - yp[id]^(xi2i)) / xi2i)
-    deltaj[1:2, id] <- c(1, (1 - yp[id]^(xi2j)) / xi2j)
+    deltai[1:2, id] <- c(1, .gev_quantile_factor(quant[id], xi2i))
+    deltaj[1:2, id] <- c(1, .gev_quantile_factor(quant[id], xi2j))
 
     vi[id] <- t(deltai[, id]) %*% cov2i %*% deltai[, id]
     vj[id] <- t(deltaj[, id]) %*% cov2j %*% deltaj[, id]
@@ -946,7 +545,7 @@ cov.dir <- function(wtgd) {
 
   for (i in 1:numk) D[i, i] <- wtgd[i] * (1 - wtgd[i]) / 2
 
-  for (i in 1:(numk - 1)) {
+  for (i in seq_len(numk - 1L)) {
     for (j in (i + 1):numk) {
       D[i, j] <- -wtgd[i] * wtgd[j] / 2
       D[j, i] <- D[i, j]
@@ -982,72 +581,29 @@ cov.dir <- function(wtgd) {
 #' @keywords internal
 mle.gev.CD <- function(xdat, ntry = 10) {
   z <- list()
-  k <- list()
-  n <- ntry
-
   nsample <- length(xdat)
   z$nsample <- nsample
 
-  init <- matrix(0, nrow = ntry, ncol = 3)
   init <- init.gevmax(xdat, ntry)
 
   # Likelihood with Coles-Dixon penalty
   gev1.lik.CD.h <- function(a) {
-    mu <- a[1]
-    sc <- a[2]
-    xi <- a[3]
-
-    y <- (xdat - mu) / sc
-    y <- 1 - xi * y  # Hosking style
-
-    for (i in 1:nsample) {
-      y[i] <- max(0, y[i], na.rm = TRUE)
-    }
-
-    if (any(y <= 0) || any(sc <= 0))
-      return(10^6)
-
-    if (abs(xi) >= 10^(-5)) {
-      ooxi <- 1 / xi
-    } else {
-      ooxi <- sign(xi) * 10^5
-    }
-
-    zz <- nsample * (log(sc)) + sum(exp(ooxi * log(y))) + sum(log(y) * (1 - (ooxi)))
-
-    # Coles-Dixon penalty
-    zz <- zz - log(cd.hos(xi))
-
-    return(zz)
+    value <- .gev_nll(a,a[3],xdat)
+    if (!is.finite(value)) return(.ma_barrier(xdat))
+    value - log(cd.hos(a[3]))
   }
 
-  mup <- abs(mean(xdat)) * 3
+  mup <- .ma_bound(xdat)
   sigup <- sqrt(var(xdat)) * 5
 
-  tryCatch(
-    for (i in 1:nrow(init)) {
-      value <- try(solnp(init[i, ], fun = gev1.lik.CD.h,
-                         LB = c(-mup, 0, -0.99), UB = c(mup, sigup, 0.499),
-                         control = list(trace = 0, outer.iter = 20,
-                                        delta = 1.e-7, inner.iter = 200, tol = 1.e-5)))
-
-      if (is(value)[1] == "try-error") {
-        k[[i]] <- list(value = 10^6)
-      } else {
-        k[[i]] <- value
-      }
-    }
-  )
-
-  optim_value <- data.frame(num = 1:n, value = sapply(k, function(x) x$value[which.min(x$value)]))
-  optim_table1 <- optim_value[order(optim_value$value), ]
-  selc_num <- optim_table1[1, "num"]
-
-  x <- k[[selc_num]]
-
+  x <- bounded.solnp(init, gev1.lik.CD.h,
+                     verify = function(a) .gev_nll(a,a[3],xdat)-log(cd.hos(a[3])),
+                     LB = c(-mup, 0, -0.99), UB = c(mup, sigup, 0.499),
+                     control = list(trace = 0, outer.iter = 20,
+                                    delta = 1.e-7, inner.iter = 200, tol = 1.e-5))
   z$conv <- x$convergence
-  z$nllh <- x$value[which.min(x$value)]
-  z$mle <- x$par  # Hosking style parameter
+  z$nllh <- x$value
+  z$mle <- x$pars
 
   return(z)
 }
@@ -1101,7 +657,6 @@ remle.gev <- function(xdat, ntry = 5, rest = 'mean', quant = c(0.99, 0.995),
                       trim = 0, CD.mle = NULL, mle = NULL, second = TRUE,
                       w.mpse = FALSE) {
   z <- list()
-  k <- list()
   data <- xdat
   if (rest == 'med') rest <- 'median'
 
@@ -1125,10 +680,9 @@ remle.gev <- function(xdat, ntry = 5, rest = 'mean', quant = c(0.99, 0.995),
   init[ntry, 1:3] <- CD.mle[1:3]
 
   init <- na.omit(init)
-  ntry <- nrow(init)
 
   upsig <- sqrt(var(xdat)) * 3
-  upmu <- abs(mean(xdat)) * 3
+  upmu <- .ma_bound(xdat)
 
   ntrim <- trim
   med.dat <- median(data)
@@ -1144,7 +698,7 @@ remle.gev <- function(xdat, ntry = 5, rest = 'mean', quant = c(0.99, 0.995),
 
   # Define constraint functions in parent environment
   rest.Ex <- function(a, xdat, lmx, med.dat, mean.dat) {
-    lam1 <- lmomgev(para = vec2par(a, 'gev'))$lambdas[1]
+    lam1 <- a[1] - a[2] * .gev_factors(a[3])$delta
     return(lam1 - mean.dat)
   }
 
@@ -1154,40 +708,19 @@ remle.gev <- function(xdat, ntry = 5, rest = 'mean', quant = c(0.99, 0.995),
   }
 
   rest.Ex2 <- function(a, xdat, lmx, med.dat, mean.dat) {
-    lamp <- lmomgev(para = vec2par(a, 'gev'))$lambdas[1:2]
+    f <- .gev_factors(a[3])
+    lamp <- c(a[1] - a[2] * f$delta, a[2] * f$factor)
     return(c(lamp[1] - lmx$lambdas[1], lamp[2] - lmx$lambdas[2]))
   }
 
   rest.med2 <- function(a, xdat, lmx, med.dat, mean.dat) {
     medx <- quagev(0.5, vec2par(a, 'gev'))
-    lam2 <- lmomgev(para = vec2par(a, 'gev'))$lambdas[2]
+    lam2 <- a[2] * .gev_factors(a[3])$factor
     return(c(medx - med.dat, lam2 - lmx$lambdas[2]))
   }
 
   gev.lik.remax <- function(a, xdat, lmx, med.dat, mean.dat) {
-    mu <- a[1]
-    sc <- a[2]
-    xi <- a[3]
-
-    y <- (xdat - mu) / sc
-    y <- 1 - xi * y  # Hosking style
-
-    nsample <- length(xdat)
-    for (i in 1:nsample) {
-      y[i] <- max(0, y[i], na.rm = TRUE)
-    }
-
-    if (any(y <= 0) || any(sc <= 0))
-      return(10^6)
-
-    if (abs(xi) >= 10^(-5)) {
-      ooxi <- 1 / xi
-    } else {
-      ooxi <- sign(xi) * 10^5
-    }
-
-    zz <- nsample * (log(sc)) + sum(exp(ooxi * log(y))) + sum(log(y) * (1 - (ooxi)))
-    return(zz)
+    gev.xilik(a, a[3], xdat)
   }
 
   # Select constraint function
@@ -1197,38 +730,23 @@ remle.gev <- function(xdat, ntry = 5, rest = 'mean', quant = c(0.99, 0.995),
     eq_fun <- rest.med
   }
 
-  tryCatch(
-    for (i in 1:ntry) {
-      work <- list()
-      work <- try(solnp(init[i, ], fun = gev.lik.remax,
-                        eqfun = eq_fun, eqB = 0,
-                        LB = c(-upmu, 0, -0.99), UB = c(upmu, upsig, 0.99),
-                        control = list(trace = 0, outer.iter = 20,
-                                        delta = 1.e-6, inner.iter = 200, tol = 1.e-5),
-                        xdat = xdat, lmx = lmx, med.dat = med.dat,
-                        mean.dat = mean.dat))
-
-      if (is(work)[1] == "try-error") {
-        k[[i]] <- list(values = 10^6)
-      } else if (work$convergence != 0) {
-        k[[i]] <- list(values = 10^6)
-      } else {
-        k[[i]] <- work
-      }
+  fit.restricted <- function(starts, eqfun, eqB) {
+    verify <- function(a) {
+      err <- eqfun(a,xdat,lmx,med.dat,mean.dat)-eqB
+      if (any(!is.finite(err)) || max(abs(err))>1e-5) return(Inf)
+      .gev_nll(a,a[3],xdat)
     }
-  )
-
-  optim_value <- data.frame(num = 1:ntry, values = sapply(k, function(x) x$values[which.min(x$values)]))
-  optim_table1 <- optim_value[order(optim_value$values), ]
-  selc_num <- optim_table1[1, "num"]
-  x <- list()
-
-  x <- k[[selc_num]]
-
-  z$remle1.value <- x$values[which.min(x$values)]
+    bounded.solnp(starts, gev.lik.remax, eqfun = eqfun, eqB = eqB, verify = verify,
+                  LB = c(-upmu, 0, -0.99), UB = c(upmu, upsig, 0.99),
+                  control = list(trace = 0, outer.iter = 20,
+                                 delta = 1.e-6, inner.iter = 200, tol = 1.e-5),
+                  xdat = xdat, lmx = lmx, med.dat = med.dat, mean.dat = mean.dat)
+  }
+  x <- fit.restricted(init, eq_fun, 0)
+  z$remle1.value <- x$value
   z$para.remle1 <- x$pars
 
-  if (is.null(x$pars) | any(is.na(x$pars)) | z$remle1.value == 10^6) {
+  if (is.null(x$pars) | any(is.na(x$pars)) | !is.finite(z$remle1.value)) {
     x$pars <- NA
     z$para.remle1 <- NA
     z$qua.remle1 <- NA
@@ -1243,7 +761,6 @@ remle.gev <- function(xdat, ntry = 5, rest = 'mean', quant = c(0.99, 0.995),
   z$rest.method <- rest
 
   if (second == TRUE) {
-    k2 <- list()
     if (sel == 1) {
       eq_fun2 <- rest.Ex2
     } else {
@@ -1253,40 +770,11 @@ remle.gev <- function(xdat, ntry = 5, rest = 'mean', quant = c(0.99, 0.995),
     init2 <- rbind(init, rep(NA, 3))
     init2[nrow(init2), 1:3] <- z$para.remle1[1:3]
     init2 <- na.omit(init2)
-    xtry <- nrow(init2)
-
-    tryCatch(
-      for (i in 1:xtry) {
-        value2 <- list()
-        value2 <- try(solnp(init2[i, ], fun = gev.lik.remax,
-                            eqfun = eq_fun2, eqB = c(0, 0),
-                            LB = c(-upmu, 0, -0.99), UB = c(upmu, upsig, 0.99),
-                            control = list(trace = 0, outer.iter = 20,
-                                            delta = 1.e-6, inner.iter = 200, tol = 1.e-5),
-                            xdat = xdat, lmx = lmx, med.dat = med.dat,
-                            mean.dat = mean.dat))
-
-        if (is(value2)[1] == "try-error") {
-          k2[[i]] <- list(values = 10^6)
-        } else if (value2$convergence != 0) {
-          k2[[i]] <- list(values = 10^6)
-        } else {
-          k2[[i]] <- value2
-        }
-      }
-    )
-
-    optim_value <- data.frame(num = 1:xtry, values = sapply(k2, function(x) x$values[which.min(x$values)]))
-    optim_table1 <- optim_value[order(optim_value$values), ]
-    selc_num <- optim_table1[1, "num"]
-    xw <- list()
-
-    xw <- k2[[selc_num]]
-
-    z$remle2.value <- xw$values[which.min(xw$values)]
+    xw <- fit.restricted(init2, eq_fun2, c(0, 0))
+    z$remle2.value <- xw$value
     z$para.remle2 <- xw$pars
 
-    if (is.null(xw$pars) | any(is.na(xw$pars)) | z$remle2.value == 10^6) {
+    if (is.null(xw$pars) | any(is.na(xw$pars)) | !is.finite(z$remle2.value)) {
       xw$pars <- NA
       z$para.remle2 <- NA
       z$qua.remle2 <- NA
@@ -1428,6 +916,12 @@ set.prior <- function(pen = NULL, numk = NULL, xi_lme = NULL, kpar = NULL,
   prior <- rep(NA, numk)
   lme <- xi_lme
 
+  # Only the common uniform-prior case is defined for conventional AIC.
+  if (weight == "cvt" && (pen != "norm" || lme < 0)) {
+    stop("No adaptive BMA prior is defined for weight = 'cvt'. ",
+         "Use bma = FALSE or choose 'like', 'gLd' or 'med'.")
+  }
+
   if (weight == 'like') {
     if (pen == "beta") {
       p <- 2
@@ -1545,28 +1039,33 @@ weight.com <- function(data = NULL, numk = NULL, hosking = NULL,
   z <- list()
   quant <- hosking$quant
   weight <- hosking$weight
-  B <- hosking$B
-  start <- hosking$start
 
-  if (bma == TRUE) {
-    prior <- set.prior(pen = pen, numk = numk, xi_lme = hosking$lme[3],
-                       kpar = kpar, weight = weight)$prior
-  } else if (bma != TRUE) {
-    prior <- rep(1 / numk, numk)
-  }
-
-  prob.call <- list()
-  prob.call <- dist.noboot(data = data, numk = numk, hosking = hosking,
+  if (isTRUE(hosking$fixed) && weight == "like") {
+    # The likelihood screen is part of selection. The fixed-grid estimator
+    # uses L-moments at every supplied shape, without any selection.
+    prob.call <- list(mle3 = cbind(0, 0, kpar))
+  } else prob.call <- dist.noboot(data = data, numk = numk, hosking = hosking,
                            boot.lme = boot.lme,
                            kpar = kpar, numom = numom, ntry = 5, varcom = varcom,
                            cov.lme = cov.lme, trim = trim, cov.type = cov.type)
 
-  notid <- which(!is.na(prob.call$mle3[, 1]))
-  prob.call$mle3 <- prob.call$mle3[notid, ]
-  mle3 <- prob.call$mle3
-  numk <- length(notid)
-
-  kpar <- kpar[notid]
+  # Filter the original grid once. All subsequent calculations, including
+  # the prior and the likelihood refit, use the retained shape parameters.
+  keep <- which(is.finite(prob.call$mle3[, 1]))
+  if (isTRUE(hosking$fixed) && length(keep) != numk)
+    stop("Fixed-grid estimation failed at shape ",
+         paste(signif(kpar[!seq_len(numk) %in% keep], 7), collapse=", "),
+         ". The grid cannot be reduced.")
+  numk <- length(keep)
+  if (numk == 0L) stop("No GEV submodel could be fitted to the data.")
+  kpar <- kpar[keep]
+  prob.call$mle3 <- prob.call$mle3[keep, , drop = FALSE]
+  if (bma) {
+    prior <- set.prior(pen = pen, numk = numk, xi_lme = hosking$lme[3],
+                       kpar = kpar, weight = weight)$prior
+  } else {
+    prior <- rep(1 / numk, numk)
+  }
 
   if (surr == TRUE) {
     nxq <- length(xqa)
@@ -1578,22 +1077,20 @@ weight.com <- function(data = NULL, numk = NULL, hosking = NULL,
   wtgd <- rep(NA, numk)
   bmaw <- rep(NA, numk)
 
-  lme <- hosking$lme
-  mle <- hosking$mle
-
   if (weight == 'gLd' | weight == 'med' | weight == 'cvt' | weight == 'fcv') {
-    if (varcom == TRUE | weight == 'fcv') {
-      cov2 <- list()
-      for (i in 1:numk) cov2[[i]] <- prob.call$cov2[[notid[i]]]
-    }
+    if (varcom) prob.call$cov2 <- prob.call$cov2[keep]
+    prob.call$kfix <- prob.call$kfix[keep]
+    prob.call$aic <- prob.call$aic[keep]
+    prob.call$prob.mtx <- prob.call$prob.mtx[keep, , drop = FALSE]
+    if (!is.null(prob.call$gdd)) prob.call$gdd <- prob.call$gdd[keep, , drop = FALSE]
 
     if (weight == 'cvt') {
-      naic <- prob.call$aic[notid]
+      naic <- prob.call$aic
       id <- which(is.na(naic))
-      amin <- naic - min(naic, na.rm = TRUE)
-      wtgd <- exp(-amin) / sum(exp(-amin), na.rm = TRUE)
+      rel <- .ma_relative(naic, hosking$aic.rule)
+      wtgd <- rel / sum(rel, na.rm = TRUE)
       wtgd[id] <- 0
-      bmaw <- prior * exp(-amin) / sum(prior * exp(-amin), na.rm = TRUE)
+      bmaw <- prior * rel / sum(prior * rel, na.rm = TRUE)
       bmaw[id] <- 0
     }
 
@@ -1607,7 +1104,7 @@ weight.com <- function(data = NULL, numk = NULL, hosking = NULL,
         kcol <- 3
       }
 
-      prob.mtx <- prob.call$prob.mtx[notid, ]
+      prob.mtx <- prob.call$prob.mtx
       wtgd[1:numk] <- prob.mtx[1:numk, kcol] / sum(prob.mtx[, kcol], na.rm = TRUE)
       bmaw[1:numk] <- prior * prob.mtx[1:numk, kcol] / sum(prior * prob.mtx[, kcol], na.rm = TRUE)
     }
@@ -1619,12 +1116,7 @@ weight.com <- function(data = NULL, numk = NULL, hosking = NULL,
     if (weight == 'lcv' | weight == 'like') {
       prob.call <- wlik.xifix(data, numk = numk, kpar = kpar, weight = weight,
                               pertr = pertr, varcom = varcom, type = type,
-                              prior = prior, trim = trim)
-
-      if (varcom == TRUE) {
-        cov2 <- list()
-        for (i in 1:numk) cov2[[i]] <- prob.call$cov2[[notid[i]]]
-      }
+                              prior = prior, trim = trim, aic.rule = hosking$aic.rule)
     }
 
     wtgd <- prob.call$wt
@@ -1632,9 +1124,9 @@ weight.com <- function(data = NULL, numk = NULL, hosking = NULL,
     prob.call$mle3 <- t(prob.call$kfix)
 
     for (ip in 1:numk) {
-      save <- vec2par(prob.call$kfix[1:3, ip], 'gev')
-      zp[1:numq, ip] <- quagev(quant[1:numq], save)
-      if (surr == TRUE) xzp[1:nxq, ip] <- quagev(xqa[1:nxq], save)
+      theta <- prob.call$kfix[, ip]
+      zp[, ip] <- theta[1] + theta[2] * .gev_quantile_factor(quant, theta[3])
+      if (surr) xzp[, ip] <- theta[1] + theta[2] * .gev_quantile_factor(xqa, theta[3])
     }
   } else {
     for (ip in 1:numk) {
@@ -1657,11 +1149,7 @@ weight.com <- function(data = NULL, numk = NULL, hosking = NULL,
   z$kpar <- kpar
   z$prob.call <- prob.call
 
-  if (varcom == TRUE) {
-    z$prob.call$cov2 <- cov2
-  } else {
-    z$prob.call$cov2 <- NA
-  }
+  if (!varcom) z$prob.call$cov2 <- NA
   if (surr == TRUE) z$xzp <- xzp
 
   return(z)
@@ -1683,12 +1171,13 @@ weight.com <- function(data = NULL, numk = NULL, hosking = NULL,
 #' @param type Type of computation.
 #' @param prior Numeric vector of BMA prior values.
 #' @param trim Left trimming level.
+#' @param aic.rule Weight convention from \code{\link{ma.gev}}.
 #'
 #' @return A list containing:
 #' \describe{
 #'   \item{bmaw}{BMA weight vector}
 #'   \item{wt}{MA weight vector}
-#'   \item{aic}{AIC values for each submodel}
+#'   \item{aic}{AIC scores for each submodel}
 #'   \item{kfix}{Matrix (3 x numk) of submodel parameters}
 #'   \item{cov2}{List of 2x2 covariance matrices (if varcom=TRUE)}
 #' }
@@ -1696,12 +1185,11 @@ weight.com <- function(data = NULL, numk = NULL, hosking = NULL,
 #' @keywords internal
 wlik.xifix <- function(data = NULL, numk = NULL, kpar = NULL, weight = NULL,
                        pertr = 0.85, varcom = FALSE, type = NULL,
-                       prior = NULL, trim = NULL) {
+                       prior = NULL, trim = NULL, aic.rule = "legacy") {
   z <- list()
   eprior <- prior
   kfix <- matrix(NA, nrow = 3, ncol = numk)
   nbic <- rep(NA, numk)
-  bmin <- rep(NA, numk)
   wt <- rep(NA, numk)
   bmaw <- rep(NA, numk)
   para <- rep(NA, 3)
@@ -1736,15 +1224,16 @@ wlik.xifix <- function(data = NULL, numk = NULL, kpar = NULL, weight = NULL,
     for (ip in 1:numk) {
       ntrim <- trim
       dtrim <- re[(ntrim + 1):nsam]
-      nbic[ip] <- gev.xilik(a = kfix[1:2, ip], xifix = kpar[ip], xdat = dtrim)
-      if (nbic[ip] >= 10^6) nbic[ip] <- NA
+      nbic[ip] <- .gev_nll(kfix[1:2, ip], kpar[ip], dtrim)
+      if (!is.finite(nbic[ip])) nbic[ip] <- NA
     }
 
     numpar <- 2
+    if (!any(is.finite(nbic))) stop("No candidate supports all retained observations.")
     nbic <- 2 * nbic + 2 * numpar
-    bmin <- nbic - min(nbic, na.rm = TRUE)
-    wt <- exp(-bmin) / sum(exp(-bmin), na.rm = TRUE)
-    bmaw <- prior * exp(-bmin) / sum(prior * exp(-bmin), na.rm = TRUE)
+    rel <- .ma_relative(nbic, aic.rule)
+    wt <- rel / sum(rel, na.rm = TRUE)
+    bmaw <- prior * rel / sum(prior * rel, na.rm = TRUE)
   }
 
   bmaw[which(is.na(bmaw))] <- 0
@@ -1782,7 +1271,7 @@ wlik.xifix <- function(data = NULL, numk = NULL, kpar = NULL, weight = NULL,
 #'
 #' @return A list containing:
 #' \describe{
-#'   \item{aic}{AIC values for each submodel}
+#'   \item{aic}{AIC scores for each submodel}
 #'   \item{mle3}{Matrix (numk x 3) of submodel parameter estimates}
 #'   \item{kfix}{List of submodel fitting results}
 #'   \item{cov2}{List of 2x2 covariance matrices (if varcom=TRUE)}
@@ -1794,8 +1283,8 @@ wlik.xifix <- function(data = NULL, numk = NULL, kpar = NULL, weight = NULL,
 dist.noboot <- function(data = NULL, numk = NULL, hosking = NULL, boot.lme = TRUE,
                         kpar = NULL, numom = NULL, ntry = 5, varcom = NULL,
                         cov.lme = NULL, trim = NULL, cov.type = 'lambda') {
-  cov2 <- list()
-  kfix <- list()
+  cov2 <- vector("list", numk)
+  kfix <- vector("list", numk)
   zw <- list()
   weight <- hosking$weight
   B <- hosking$B
@@ -1810,9 +1299,8 @@ dist.noboot <- function(data = NULL, numk = NULL, hosking = NULL, boot.lme = TRU
   medata <- median(data)
 
   for (ip in 1:numk) {
-    if (is.na(kpar[ip])) {
-      aic[ip] <- NA
-      mle3[ip, 1:3] <- NA
+    if (!is.finite(kpar[ip])) {
+      kfix[[ip]] <- list(conv = 1L, mle = rep(NA_real_, 3))
     } else {
       kfix[[ip]] <- gev.xifix.sing(xdat = data, xifix = kpar[ip], ntry = ntry,
                                    varcom = varcom)
@@ -1824,13 +1312,13 @@ dist.noboot <- function(data = NULL, numk = NULL, hosking = NULL, boot.lme = TRU
         aic[ip] <- 2 * kfix[[ip]]$nllh + 2 * 2
         mle3[ip, 1:3] <- kfix[[ip]]$mle[1:3]
       }
-      if (varcom == TRUE) cov2[[ip]] <- kfix[[ip]]$cov
+      if (varcom) cov2[ip] <- list(kfix[[ip]]$cov)
     }
   }
 
-  if (all(is.na(mle3[1:numk, 1]))) {
+  if (weight == 'like' && all(is.na(mle3[, 1]))) {
     lm3 <- lmoms(data, nmom = 3)
-    for (ip in 1:numk) {
+    for (ip in which(is.finite(kpar))) {
       mle3[ip, 1:3] <- pargev.xifix(lm3, xifix = kpar[ip])$para[1:3]
     }
   }
@@ -2161,7 +1649,6 @@ cand.xi <- function(data, hosking = NULL, mle = NULL, pick0 = 0.95,
                               figure = TRUE, cov.lme = NULL, bma = FALSE,
                               pen = "beta") {
   wx <- list()
-  SMALL <- 1e-05
   kpar <- rep(NA, numk)
   move <- FALSE
 
@@ -2185,7 +1672,7 @@ cand.xi <- function(data, hosking = NULL, mle = NULL, pick0 = 0.95,
     pipick <- rep(NA, numpi)
 
     pipick[1] <- pick0
-    for (i in 2:numpi) {
+    for (i in seq_len(numpi)[-1L]) {
       pipick[i] <- 1 - 2 * eqpr[i]
     }
 
@@ -2209,7 +1696,7 @@ cand.xi <- function(data, hosking = NULL, mle = NULL, pick0 = 0.95,
 
     if (is.odd.me(numk)) kpar[floor(numk / 2) + 1] <- -get.ci$w1$xmax
 
-    for (i in 2:numpi) {
+    for (i in seq_len(numpi)[-1L]) {
       lo.lim <- min(-get.ci$w1$ci1[i], -get.ci$w1$ci2[i])
       up.lim <- max(-get.ci$w1$ci1[i], -get.ci$w1$ci2[i])
       kpar[i] <- max(lo.lim, -0.99)
@@ -2220,7 +1707,7 @@ cand.xi <- function(data, hosking = NULL, mle = NULL, pick0 = 0.95,
       kpar2 <- rep(NA, numk + 2)
       kpar2[numk + 1] <- max(-0.3, kpar[numk] + 0.05)
       kpar2[numk + 2] <- max(-0.3, kpar2[numk + 1] + 0.05)
-      kpar[1:numk] <- c(kpar[3:numk], kpar2[numk + 1], kpar2[numk + 2])
+      kpar[1:numk] <- c(kpar[-c(1L, 2L)], kpar2[numk + 1], kpar2[numk + 2])
     }
 
     wx$kpar.mle <- kpar
@@ -2262,10 +1749,6 @@ cand.xi <- function(data, hosking = NULL, mle = NULL, pick0 = 0.95,
     kpar <- wx$kpar.mix
   }
 
-  if (any(abs(kpar) <= SMALL)) {
-    kpar[which(abs(kpar) <= SMALL)] <- SMALL * 1.2
-  }
-
   if (kpar[numk] >= 0.5) kpar[numk] <- 0.49
   wx$kpar <- kpar
   wx$start <- start
@@ -2284,237 +1767,4 @@ cand.xi <- function(data, hosking = NULL, mle = NULL, pick0 = 0.95,
 #' @keywords internal
 is.odd.me <- function(x) {
   return(ifelse(x %% 2 == 1, TRUE, FALSE))
-}
-
-
-#' Modified profile likelihood for GEV shape parameter
-#'
-#' @description Internal function that computes the profile log-likelihood
-#' for the GEV shape parameter with linear extrapolation beyond the
-#' observed range. Used for constructing confidence intervals on xi.
-#'
-#' @param data Numeric vector of data.
-#' @param mle MLE parameter estimates (mu, sigma, xi) in Coles parameterization.
-#' @param xlow Lower bound for xi search.
-#' @param xup Upper bound for xi search.
-#' @param pick.v Numeric vector of confidence levels for CI computation.
-#' @param nint Number of grid points. Default is 256.
-#' @param figure Logical. Whether to plot the profile likelihood. Default is FALSE.
-#'
-#' @return A list containing:
-#' \describe{
-#'   \item{fail}{Logical. TRUE if profile likelihood is degenerate}
-#'   \item{start}{Starting method recommendation}
-#'   \item{w1}{Profile CI results from \code{comp.prof.ci()}}
-#'   \item{ymin}{Minimum y value for plotting}
-#'   \item{ymax}{Maximum y value for plotting}
-#' }
-#'
-#' @keywords internal
-gev.profxi.mdfy <- function(data = NULL, mle = NULL, xlow, xup,
-                                  pick.v = NULL, nint = 256,
-                                  figure = FALSE) {
-  pick <- pick.v[1]
-  w <- list()
-  v <- numeric(nint)
-
-  w$fail <- FALSE
-  w$start <- 'mle'
-
-  conf <- pick.v
-  xlow.t <- min(xlow, xup)
-  xup.t <- max(xlow, xup)
-  xlow <- max(-0.9, xlow.t, na.rm = TRUE)
-  xup <- min(0.9, xup.t, na.rm = TRUE)
-  x <- seq(xlow, xup, length.out = nint)
-  sol <- c(mle[1], mle[2])
-
-  gev.plikxi <- function(a, data = data, xi = xi) {
-    if (a[2] <= 0) {
-      l <- 10^6
-      return(l)
-    }
-    if (abs(xi) < 10^(-6)) {
-      y <- (data - a[1]) / a[2]
-      l <- length(y) * log(a[2]) + sum(exp(-y)) + sum(y)
-    } else {
-      y <- (data - a[1]) / a[2]
-      y <- 1 + xi * y
-      if (any(y <= 0)) {
-        l <- 10^6
-      } else {
-        l <- length(y) * log(a[2]) + sum(y^(-1 / xi)) + sum(log(y)) * (1 / xi + 1)
-      }
-      l
-    }
-  }
-
-  for (i in 1:nint) {
-    xi <- x[i]
-    opt <- optim(sol, gev.plikxi, data = data, xi = xi)
-    sol <- opt$par
-    v[i] <- opt$value
-  }
-
-  for (i in 1:nint) {
-    if (v[i] >= 10^6) v[i] <- NA
-  }
-
-  d <- data.frame(x = x, v = -v)
-  d <- na.omit(d)
-
-  irt <- 0
-  idmax <- which.max(d$v)
-  if (idmax == 1) {
-    irt <- 1
-  } else if (idmax == length(d$x)) {
-    irt <- 1
-  }
-
-  if (irt == 1) {
-    w$start <- 'lme'
-    w$fail <- TRUE
-    return(w)
-  }
-
-  port <- 1.3
-  x0 <- min(d$x)
-  x9 <- max(d$x)
-  bd0 <- max(0.2, abs(x0)) * sign(x0)
-  bd9 <- max(0.2, abs(x9)) * sign(x9)
-
-  xmin <- min(-0.7, x0 - sign(x0) * port * bd0)
-  xmax <- max(0.7, x9 + sign(x9) * port * bd9)
-
-  inter <- 1
-  n.add <- 32
-  yleft <- rep(NA, n.add)
-  yright <- rep(NA, n.add)
-
-  if (xmax > x9) {
-    idmost <- which.max(d$x)
-    b.over <- (d$v[idmost] - d$v[idmost - 1]) / (d$x[idmost] - d$x[idmost - 1])
-    extra.over <- seq(d$x[idmost], xmax, by = (xmax - d$x[idmost]) / n.add)
-    b.over <- b.over * 1.2
-    for (i in 1:length(extra.over)) {
-      yright[i] <- d$v[idmost] - b.over * (d$x[idmost] - extra.over[i])
-    }
-  }
-
-  if (x0 > xmin) {
-    idlst <- which.min(d$x)
-    b.bef <- (d$v[idlst + 1] - d$v[idlst]) / (d$x[idlst + 1] - d$x[idlst])
-    extra.bef <- seq(xmin, d$x[idlst], by = (d$x[idlst] - xmin) / n.add)
-    b.bef <- b.bef * 1.2
-    for (i in 1:(length(extra.bef))) {
-      yleft[i] <- d$v[idlst] - b.bef * (d$x[idlst] - extra.bef[i])
-    }
-  }
-
-  msp1 <- data.frame(x = c(extra.bef, d$x, extra.over), y = c(yleft, d$v, yright))
-  dv1 <- msp1$y
-
-  w1 <- comp.prof.ci(d = msp1, v = dv1, conf = conf)
-
-  w$w1 <- w1
-  inter <- 1
-  d <- msp1
-  d$v <- msp1$y
-
-  if (figure == TRUE & pick >= .90) {
-    halfchi <- 0.5 * qchisq(conf[1], 1)
-    w$ymin <- w$w1$vmax - (halfchi * 2.7) + 0.2
-    w$ymax <- w$w1$vmax + 0.8 * halfchi - 0.2
-
-    xlim0 <- -(w$w1$ci2 + (w$w1$ci_length) / 4)
-    xlim1 <- -(w$w1$ci1 - (w$w1$ci_length) / 4)
-
-    if (inter == 1) {
-      co <- "green"
-    } else if (inter == 2) {
-      co <- "blue"
-    }
-
-    plot(-d$x, d$v,
-         xlim = c(xlim0[1] - 0.02, xlim1[1] + 0.02),
-         ylim = c(w$w1$vmax - (halfchi * 2.7), w$w1$vmax + 0.8 * halfchi),
-         type = "l", xlab = "xi_Hosking in GEV",
-         col = co, lwd = 2,
-         ylab = "Profile Log-likelihood", main = c("Profile CI for xi"))
-    ma <- w$w1$vmax
-    abline(h = ma, col = 4)
-    abline(h = ma - 0.5 * qchisq(conf[1], 1), col = 4)
-    abline(v = c(-w$w1$xmax), col = 2, lty = 2, lwd = 2)
-    text(x = c(-mle[3]), y = w$ymax, labels = "mle")
-    abline(v = c(-w$w1$ci1[1], -w$w1$ci2[1]), col = 2, lty = 2)
-    text(x = -w$w1$ci1[1], y = w$ymax,
-         labels = paste("", round(-w$w1$ci1[1], 2), sep = ""), col = 2)
-    text(x = -w$w1$ci2[1], y = w$ymax,
-         labels = paste("", round(-w$w1$ci2[1], 2), sep = ""), col = 2)
-
-    lm <- lmoms(data)
-    lme <- pargev(lm)$para[3]
-    abline(v = lme, lty = 5, lwd = 2, col = "purple")
-    text(x = lme, y = w$ymin, labels = "lme")
-  }
-
-  return(w)
-}
-
-
-#' Compute profile likelihood confidence intervals
-#'
-#' @description Internal function that extracts confidence intervals from
-#' a profile log-likelihood curve at specified confidence levels.
-#'
-#' @param d Data frame with columns \code{x} (xi values) and \code{v} (log-likelihood).
-#' @param v Numeric vector of log-likelihood values.
-#' @param conf Numeric vector of confidence levels (e.g., 0.95).
-#'
-#' @return A list containing:
-#' \describe{
-#'   \item{vmax}{Maximum log-likelihood value}
-#'   \item{nllh}{Same as vmax}
-#'   \item{xmax}{xi value at maximum likelihood}
-#'   \item{ci1}{Lower CI bounds for each confidence level}
-#'   \item{ci2}{Upper CI bounds for each confidence level}
-#'   \item{ci_length}{CI lengths for each confidence level}
-#' }
-#'
-#' @keywords internal
-comp.prof.ci <- function(d, v, conf = NULL) {
-  w <- list()
-  numcf <- length(conf)
-  d$v <- v
-  w$vmax <- max(d$v)
-  nmsp <- length(d$v)
-
-  w$nllh <- w$vmax
-  idmax <- which.max(d$v)
-  w$xmax <- d$x[idmax]
-
-  ci1 <- rep(NA, numcf)
-  ci2 <- rep(NA, numcf)
-  ci_length <- rep(NA, numcf)
-
-  for (i in 1:numcf) {
-    chisq <- w$vmax - 0.5 * qchisq(conf[i], 1)
-    diff <- d$v - chisq
-
-    ci1[i] <- d$x[which.min(abs(diff[1:idmax]))]
-    ci2[i] <- d$x[(idmax + 1):nmsp][which.min(abs(diff[(idmax + 1):nmsp]))]
-
-    ci_min <- min(ci1[i], ci2[i])
-    ci_max <- max(ci1[i], ci2[i])
-    ci1[i] <- ci_min
-    ci2[i] <- ci_max
-
-    ci_length[i] <- ci2[i] - ci1[i]
-  }
-
-  w$ci1 <- ci1
-  w$ci2 <- ci2
-  w$ci_length <- ci_length
-
-  return(w)
 }

@@ -112,24 +112,37 @@ ran.gev_all= function(nsample, para, model=NULL){
   return(rns)
 }
 
+# Standardized quantile with the Hosking shape convention. Use the
+# continuous limit at zero and avoid subtracting nearly equal numbers.
+.gev_quantile_factor <- function(f, xi) {
+  g <- -log(-log(f))
+  if (isTRUE(xi == 0)) return(g)
+  -.exp_delta(-xi * g) / xi
+}
+
 #----------------------------------------------------
 #' Quantile function for non-stationary GEV models
 #'
 #' @description
-#' Calculates quantiles for non-stationary GEV models including GEV11,
-#' GEV10, GEV20, and stationary GEV00.
+#' Calculates quantiles for GEV11, GEV10, GEV20, GEV01 and stationary GEV00.
+#' For a zero shape parameter, the Gumbel quantile is
+#' \code{mu(t) - sigma(t) * log(-log(f))}.
 #'
 #' @param f Probability (or vector of probabilities) for quantile calculation.
 #' @param para Parameter vector. For GEV11: (mu0, mu1, sigma0, sigma1, xi).
 #' @param nsample Number of time points (sample size).
 #' @param model Model type: "gev11", "gev10", "gev20", "gev01", or "gev00"/"gev".
 #'
-#' @return A matrix of quantiles (nsample x length(f)) or a vector if f is scalar.
+#' @return For a non-stationary model, a matrix with one row per time point
+#'   and one column per probability, or a vector of length \code{nsample}
+#'   for a single probability. For a stationary model, a vector of length
+#'   \code{length(f)}.
 #'
 #' @references
-#' Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2025). Generalized method of
-#' L-moment estimation for stationary and nonstationary extreme value models.
-#' arXiv preprint arXiv:2512.20385. \doi{10.48550/arXiv.2512.20385}
+#' Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2026). Generalized method of
+#' L-moment estimation for hydrological data.
+#' \emph{Hydrological Sciences Journal}, 71(16), 3586-3604.
+#' \doi{10.1080/02626667.2026.2729471}
 #'
 #' @seealso \code{\link{glme.gev11}} for non-stationary GEV estimation,
 #'   \code{\link{glme.gev}} for stationary GEV estimation,
@@ -142,25 +155,44 @@ ran.gev_all= function(nsample, para, model=NULL){
 #' para <- c(84.55, 1.03, 2.91, 0.009, -0.08)  # mu0, mu1, sigma0, sigma1, xi
 #' q99 <- quagev.NS(f = 0.99, para = para, nsample = 53, model = "gev11")
 #' print(q99)
+#' # Gumbel model with a linear trend in location and unit scale
+#' quagev.NS(0.99, c(0, 1, 0, 0, 0), nsample = 3, model = "gev11")
 #'
 #' @export
-quagev.NS= function(f=NULL, para=NULL, nsample=NULL, model=NULL){
+#' @param time Optional vector of time points for a nonstationary model.
+#'   If supplied, nsample can be omitted.
+quagev.NS= function(f=NULL, para=NULL, nsample=NULL, model=NULL, time=NULL){
 
+  if (length(model) != 1L || !model %in% c("gev","gev00","gev01","gev10","gev11","gev20"))
+    stop("Specify a supported GEV model.")
+  npar <- switch(model, gev=3L, gev00=3L, gev01=4L, gev10=4L, gev11=5L, gev20=5L)
+  if (!is.numeric(para) || length(para) != npar || any(!is.finite(para)))
+    stop("Supply finite GEV parameters for the specified model.")
+  if (!is.numeric(f) || !length(f) || any(f < 0 | f > 1, na.rm=TRUE))
+    stop("Supply probabilities between zero and one.")
   if(model=='gev00' | model=='gev'){
-    zpT = quagev(f,vec2par(para,'gev'))
+    if (para[2] <= 0) stop("The stationary scale must be positive.")
+    zpT <- para[1] + para[2] * .gev_quantile_factor(f, para[3])
     return(zpT)
 
   }else{  # if(model !='gev00')
 
-    ns=nsample
-    year=seq(1:ns)
+    if (is.null(time)) {
+      if (!.scalar_number(nsample) || nsample < 1 || nsample != floor(nsample))
+        stop("Specify a positive integer nsample or supply time.")
+      time <- seq_len(nsample)
+    }
+    if (!is.numeric(time) || !is.null(dim(time)) || !length(time) ||
+        any(!is.finite(time)) || (!is.null(nsample) && !isTRUE(length(time) == nsample)))
+      stop("Invalid time vector or inconsistent nsample.")
+    ns <- length(time)
+    year <- time
     numq=length(f)
     zpT= matrix(NA,ns,numq)
 
     sp=set.para.model(para,model)
 
-    xi= sp$xi
-    zpc= (1- (-log(f))^xi) /xi
+    zpc = .gev_quantile_factor(f, sp$xi)
     vec = sp$mu[1] + sp$mu[2]*year[1:ns] +sp$mu[3]*(year[1:ns]^2)
 
     for(iq in 1:numq){
@@ -187,7 +219,7 @@ qns.gev11= function(Tp=NULL, para=NULL, year=NULL){
 
   model="gev11"
   f=1-1/Tp
-  quagev.NS(f,para,nsample=length(year),model)
+  quagev.NS(f,para,nsample=length(year),model,time=year)
 }
 
 #----------------------------------------------------
@@ -213,8 +245,7 @@ qns.gev_all= function(Tp=NULL, para=NULL, year=NULL, model=NULL){
 
   sp=set.para.model(para,model)
 
-  xi= sp$xi
-  zpc= (1- ( -log(1-(1/Tp) ) )^xi ) /xi
+  zpc = .gev_quantile_factor(1 - 1 / Tp, sp$xi)
   zpT[1:ns] = sp$mu[1] + sp$mu[2]*year[1:ns] +sp$mu[3]*year2[1:ns]
   zpT[1:ns] = zpT[1:ns]+ zpc* exp( sp$sig[1] +sp$sig[2]*year[1:ns] )
 

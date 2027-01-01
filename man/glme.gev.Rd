@@ -19,15 +19,21 @@ glme.gev(
   show = FALSE,
   method = "BFGS",
   maxit = 70,
-  abstol = 1e-05
+  abstol = 1e-05,
+  covariance = c("prefix", "lmoms.cov"),
+  gridsize = 801L,
+  pen.weight = 1,
+  strict.beta = FALSE
 )
 }
 \arguments{
-\item{xdat}{A numeric vector of data to be fitted.}
+\item{xdat}{A nonconstant vector of at least six finite observations.}
 
 \item{ntry}{Number of attempts for parameter estimation (default 5). Higher
 values increase the chance of finding the global optimum by trying
-different initial conditions.}
+different initial conditions. For three or more starts a feasible
+conditional fit at the penalty mode replaces the last random start
+when a mode is available. Use \code{\link{audit_glme}} to check a fit.}
 
 \item{pen}{Type of penalty function: Choose among "norm", "beta" (default),
 "ms", "park", "cannon", "cd", and "no" (without penalty function).}
@@ -53,17 +59,44 @@ Set \code{pen.choice=NULL} to use the hyperparameters given by
 \item{c0}{Half-width of the adaptive beta penalty support (default 0.35).}
 
 \item{q}{Optional fixed second shape parameter for the beta penalty. If
-given, the beta penalty support is fixed instead of data-adaptive.}
+given, the beta penalty support is fixed instead of data-adaptive.
+The stationary objective requires p and q of at least one.}
 
 \item{show}{If TRUE, prints the objective value and parameters of each try.}
 
 \item{method}{Optimization method passed to \code{\link[stats]{optim}}
-(default "BFGS").}
+(default "BFGS") or "profile" for the one-dimensional search.
+For the latter, \code{pen} may also be a vectorized function returning
+one negative log preference per shape. Use positive infinity to exclude
+values. A finite grid can miss a narrow interval or a local minimum.}
 
 \item{maxit}{Maximum number of iterations for \code{optim} (default 70).}
 
-\item{abstol}{Absolute and relative convergence tolerance for \code{optim}
-(default 1e-5).}
+\item{abstol}{Nonnegative tolerance for the stationary fit (default 1e-5).
+For methods using \code{reltol}, the relative tolerance on the
+objective is \code{max(abstol^2, .Machine$double.eps)}. An absolute
+cutoff on the objective is inappropriate since it can be negative.}
+
+\item{covariance}{"prefix" (default) computes the moments and covariance
+by cumulative sums. "lmoms.cov" uses the equivalent lmomco calculation.
+Set a seed to reproduce the bootstrap fallback (100 resamples).}
+
+\item{gridsize}{Initial profile grid size. Zero is added if necessary.
+The search refines local minima on the grid between -1 + 1e-7 and
+1 - 1e-7. No feasible point or an optimum at a search limit raises
+an error. The arguments ntry, maxit and abstol apply only to optim.}
+
+\item{pen.weight}{Positive multiplier of the negative log preference in
+equation (11) of Shin et al. (2026). The default is 1. Use
+\code{"3/n"} to recompute the weight for each sample, including
+after case deletion, or supply a fixed number. For an unpenalized
+fit use \code{pen="no"}.}
+
+\item{strict.beta}{If TRUE, exclude shapes outside the open interval
+of an active built-in beta preference. By default the preference
+outside is \eqn{10^{-100}}, so the cost there also decreases as
+the weight decreases. Inactive adaptive penalties remain constant.
+With strict support a local optimizer may fail at infeasible starts.}
 }
 \value{
 The glme.gev function returns a list containing the following elements:
@@ -71,11 +104,27 @@ The glme.gev function returns a list containing the following elements:
  \item para.glme - The estimated parameters of the Generalized Extreme Value distribution.
  \item para.lme - The L-moment estimates of the parameters.
  \item nllh.glme - The penalized negative log-likelihood of the GLME solution.
+   Only returned on successful optimization.
+ \item beta.status - For \code{pen = "beta"}, \code{"adaptive"} or
+    \code{"fixed"} (if \code{q} is supplied). If the stationary LME
+    of shape is at least 0.5 and \code{q} is unspecified, this is
+    \code{"constant"}. A warning indicates that the penalty is then
+    constant across candidates, even if the optimizer converges.
  \item convergence - 0 if the optimization converged, 5 otherwise.
  \item pen, pen_pen.choice - The penalization method (and choice) used.
  \item p_q - (for beta penalty) The p and q values used.
  \item c1_c2, c0_c1_c2 - (for beta penalty) The hyperparameters used.
  \item mu_std - (for norm penalty) The mu and std values used.
+ \item cov.method - "lmoms.cov", "prefix", or "bootstrap" if the original
+   covariance was not positive definite or was poorly conditioned.
+  \item beta.outside - TRUE when the fitted shape lies outside an active
+    beta interval. A finite outside cost can allow this. NA if the
+    penalty is inactive, is of another type, or estimation failed.
+ \item pen.weight - Numeric multiplier for the fitted sample.
+ \item method, sample, spec - Solver, sample statistics and resolved penalty.
+ \item attempts - Results by starting value when using optim.
+ \item minima, gridsize - Number of brackets refined and requested grid
+   size when using the profile solver. See \code{\link{profile.glme}}.
  \item covinv.lmom - The inverse of the covariance matrix of the L-moments.
  \item lcovdet - The log determinant of the covariance matrix.
  \item data - The input data (used by the plot method).
@@ -95,6 +144,13 @@ where \eqn{ \underline{\bf \lambda} =(\lambda_1,\; \lambda_2,\; \lambda_3)^t } a
 Next, we define the generalized L-moments distance (GLD) as;
 \deqn{(\underline{\bf \lambda} -\underline{\bf l})^t V^{-1} (\underline{\bf \lambda} -\underline{\bf l}),}
 where \eqn{V} is the variance-covariance matrix of the sample L-moments up to the third order.
+
+The observations are centered and divided by their sample standard
+deviation before generating starting values and fitting the model.
+The estimates, inverse covariance matrix, log determinant and objective
+value are returned in the input units. Multiplying all observations by
+a positive constant \eqn{c} changes the objective by \eqn{3\log(c)}
+at corresponding parameter values.
 }
 \examples{
 # Load example heavy-rainfall data
@@ -108,12 +164,15 @@ print(result$para.glme)
 # Using Martins-Stedinger penalty
 result_ms <- glme.gev(x, ntry = 5, pen = "ms")
 print(result_ms$para.glme)
+weighted <- glme.gev(x, method="profile", pen.weight="3/n", strict.beta=TRUE)
+predict(weighted, c(50,100))
 
 }
 \references{
-Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2025). Generalized method of
-L-moment estimation for stationary and nonstationary extreme value models.
-arXiv preprint arXiv:2512.20385. \doi{10.48550/arXiv.2512.20385}
+Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2026). Generalized method of
+L-moment estimation for hydrological data.
+\emph{Hydrological Sciences Journal}, 71(16), 3586-3604.
+\doi{10.1080/02626667.2026.2729471}
 }
 \seealso{
 \code{\link{glme.gev11}} for non-stationary GEV estimation,

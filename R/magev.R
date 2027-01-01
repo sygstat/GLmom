@@ -15,17 +15,29 @@
 #' candidate submodels and assign weights effectively.
 #'
 #' @param data A numeric vector of data to be fitted (e.g., annual maxima).
-#' @param quant The probabilities corresponding to high quantiles to be estimated.
+#' @param quant A numeric vector of probabilities strictly between 0 and 1.
 #'   Default is c(0.98, 0.99, 0.995).
 #' @param weight The weighting method name. Options are:
 #'   \itemize{
-#'     \item 'like', 'like0', 'like1' (default): Likelihood-based weights (AIC)
+#'     \item 'like', 'like0', 'like1' (default): Likelihood weights at L-moment estimates
 #'     \item 'gLd', 'gLd0', 'gLd1', 'gLd2': Generalized L-moment distance weights
 #'     \item 'med', 'med1', 'med2': Median-based weights
-#'     \item 'cvt': Conventional AIC weights
+#'     \item 'cvt': Likelihood weights at fixed-shape maximum likelihood estimates
 #'   }
 #'   Variants with numbers indicate left trimming level (0, 1, or 2).
-#' @param numk The number of candidate submodels K. Default is 12.
+#' @param numk The initial number of candidate submodels K, an integer of at least 2. Default is 12.
+#' @param aic Weight convention for \code{"like"}, \code{"like0"},
+#'   \code{"like1"} and \code{"cvt"}. The default \code{"legacy"} uses
+#'   \eqn{\exp(-\Delta AIC)} as in earlier releases. Set \code{"smooth"}
+#'   for \eqn{\exp(-\Delta AIC/2)}. For \code{"like"} variants the
+#'   likelihood is evaluated at L-moment estimates and the parameter count
+#'   is the same across candidates. This is a plug-in score. For an
+#'   adaptive grid, the choice can also change subsequent candidate sets.
+#' @param shape Optional increasing vector of fixed candidate shapes in
+#'   (-1, 0.5). Overrides numk. The set is used once without selection or
+#'   refinement. For likelihood weights the L-moment submodels are fitted
+#'   directly. Candidates outside the data support receive zero weight.
+#'   A failed required fit or a grid with no usable candidate raises an error.
 #' @param B The number of bootstrap samples. Default is 200.
 #' @param varcom Logical. Whether to compute variance of quantile estimates.
 #'   Default is TRUE.
@@ -48,32 +60,63 @@
 #'
 #' The weighting schemes include:
 #' \itemize{
-#'   \item 'like': AIC-based weights using likelihood with fixed xi
+#'   \item 'like': Likelihood weights at fixed-shape L-moment estimates
 #'   \item 'gLd': Weights based on generalized L-moment distance
 #'   \item 'med': Weights based on median and L-moment distance
-#'   \item 'cvt': Conventional AIC weights
+#'   \item 'cvt': Likelihood weights at fixed-shape maximum likelihood estimates
 #' }
 #'
-#' When bma=TRUE, Bayesian model averaging is applied with prior specified by pen.
+#' For each shape parameter, the converged fit with the smallest negative
+#' log-likelihood is selected. If none of the starting values gives a
+#' converged fit, the corresponding shape parameter is omitted. For
+#' \code{"like"} and its variants, location and scale are then estimated
+#' by L-moments for each retained shape parameter. These estimates are used
+#' to calculate both the likelihood weights and the quantiles. If none of
+#' the fixed-shape fits converges, this method uses the original set of
+#' shape parameters for L-moment estimation.
+#'
+#' The constrained optimizer is started only from points inside the
+#' parameter bounds. Subtract the sample mean and divide by the sample
+#' standard deviation before fitting. Location parameters and quantiles
+#' are shifted back to the original origin. Standard errors and
+#' covariances are rescaled without a shift. The same likelihood is
+#' evaluated at the fitted parameters for both the profile and the
+#' candidate fits. If no admissible maximum likelihood fit is found,
+#' MLE results are missing and the adaptive grid uses bootstrap L-moment
+#' estimates. A fixed grid is retained.
+#'
+#' When \code{bma = TRUE}, \code{pen} specifies the prior. Adaptive priors
+#' are available for \code{"like"}, \code{"gLd"}, \code{"med"} and their
+#' trimmed variants. With \code{"cvt"}, only the uniform prior obtained
+#' for \code{pen = "norm"} and a nonnegative L-moment estimate of the
+#' shape parameter is defined.
 #'
 #' @return A list containing:
 #' \itemize{
+#'   \item start - Source of the initial grid, \code{"mle"}, \code{"lme"}
+#'     or \code{"fixed"}.
 #'   \item mle.hosking - MLE estimates in Hosking style (mu, sigma, xi)
 #'   \item qua.mle - Quantile estimates from MLE
-#'   \item mle.cov3 - Covariance matrix of MLE (3x3)
+#'   \item mle.cov3 - Covariance of MLE in the Hosking convention (3x3).
+#'   \item aic.rule - Exponential weight convention.
+#'   \item candidates - One row of location, scale and shape per final candidate.
+#'   \item fixed, convergence - Fixed grid indicator and code (0 success,
+#'     5 fallback).
 #'   \item qua.se.mle.delta - Standard errors of MLE quantiles (delta method)
 #'   \item lme - L-moment estimates (mu, sigma, xi)
 #'   \item lme.cov3 - Covariance matrix of LME (bootstrap)
 #'   \item qua.lme - Quantile estimates from LME
 #'   \item qua.se.lme.boots - Standard errors of LME quantiles (bootstrap)
-#'   \item qua.ma - Model-averaged quantile estimates
-#'   \item w.ma - Weights used for model averaging
+#'   \item qua.ma - Model-averaged quantile estimates when bma=FALSE
+#'   \item w.ma - Weights used for model averaging when bma=FALSE
 #'   \item fixw.se.ma - Asymptotic SE under fixed weights
 #'   \item ranw.se.ma - Asymptotic SE under random weights
-#'   \item surr - Surrogate model parameters (mu, sigma, xi)
+#'   \item surr - Surrogate GEV parameters in \code{par}. For bma=TRUE,
+#'   \code{par.bma} gives the additional fit using the Bayesian weights.
 #'   \item pick_xi - Selected xi values for K submodels
 #'   \item qua.bma - (if bma=TRUE) BMA quantile estimates
 #'   \item w.bma - (if bma=TRUE) BMA weights
+#'   \item pred.se.bma - Predictive standard errors when bma=TRUE and varcom=TRUE
 #'   \item mle.CD - (if CD=TRUE) Coles-Dixon penalized MLE
 #'   \item qua.CD - (if CD=TRUE) Quantile estimates from CD-MLE
 #'   \item remle1 - (if remle=TRUE) Restricted MLE (first constraint)
@@ -115,14 +158,48 @@
 ma.gev <- function(data = NULL, quant = c(0.98, 0.99, 0.995),
                    weight = 'like1', numk = 12, B = 200, varcom = TRUE,
                    trim = 0, fig = FALSE, bma = FALSE, pen = "norm",
-                   CD = FALSE, remle = FALSE) {
+                   CD = FALSE, remle = FALSE, shape = NULL,
+                   aic = c("legacy", "smooth")) {
+  aic <- match.arg(aic)
+  .check_sample(data)
+  if (!.scalar_number(B) || B != floor(B) || B < 2)
+    stop("B must be an integer of at least 2.")
+  if (!.scalar_number(trim) || trim < 0 || trim != floor(trim) || trim > length(data)-3)
+    stop("Use a nonnegative integer trim leaving at least three observations.")
+  if (!is.null(shape)) {
+    .check_ma_grid(shape)
+    numk <- length(shape)
+  }
 
+  if (!is.numeric(numk) || length(numk) != 1L || !is.finite(numk) ||
+      numk < 2 || numk != floor(numk)) {
+    stop("numk must be an integer of at least 2.")
+  }
+  if (!is.numeric(quant) || !length(quant) ||
+      any(!is.finite(quant) | quant <= 0 | quant >= 1)) {
+    stop("quant must contain probabilities strictly between 0 and 1.")
+  }
+  if (length(weight) != 1L ||
+      !weight %in% c("like", "like0", "like1", "gLd", "gLd0", "gLd1", "gLd2",
+                     "gld", "gld0", "gld1", "gld2", "med", "med1", "med2", "cvt")) {
+    stop("Unknown weight. See help for ma.gev() for supported weighting methods.")
+  }
+  if (bma && (length(pen) != 1L || !pen %in% c("norm", "beta"))) {
+    stop("For bma = TRUE, pen must be 'norm' or 'beta'.")
+  }
+
+  original <- data
+  center <- mean(data)
+  unit.data <- sd(data)
+  if (!is.finite(unit.data) || unit.data<=0) stop("Invalid dispersion for model averaging.")
+  data <- (data-center)/unit.data
   zx <- list()
-  SMALL <- 1e-05
   numq <- length(quant)
+  if (aic=="smooth" && !weight %in% c("like","like0","like1","cvt"))
+    stop("Smooth AIC weights require like, like0, like1 or cvt.")
+  zx$aic.rule <- aic
   zx$weight <- weight
   start <- "mle"
-  zx$start <- start
   zx$quant <- quant
 
   # Internal defaults
@@ -135,14 +212,10 @@ ma.gev <- function(data = NULL, quant = c(0.98, 0.99, 0.995),
   cov.lme <- NULL
   type <- 'full'
   cov.type <- 'lambda'
-  fix.kpar <- FALSE
-  pick.xi <- NULL
-
-  if (fix.kpar == FALSE) {
-    pick.xi <- NULL
-  } else if (fix.kpar == TRUE) {
-    numk <- length(pick.xi)
-  }
+  fix.kpar <- !is.null(shape)
+  zx$fixed <- fix.kpar
+  zx$convergence <- 0
+  pick.xi <- shape
   if (surr == FALSE) fig <- FALSE
   if (fig == TRUE) {
     surr <- TRUE
@@ -197,6 +270,11 @@ ma.gev <- function(data = NULL, quant = c(0.98, 0.99, 0.995),
   # ------- MLE and SE by delta method -------------------
   delta <- gev.rl.delta(data = data, ntry = 10, quant = quant)
 
+  if (!is.finite(delta$nllh)) {
+    start <- "lme"
+    warning("No admissible maximum likelihood fit. MLE results are unavailable.",
+            call.=FALSE)
+  }
   zx$mle.hosking <- delta$mle
   zx$qua.mle <- delta$qua.mle
   zx$mle.cov3 <- delta$cov
@@ -232,36 +310,26 @@ ma.gev <- function(data = NULL, quant = c(0.98, 0.99, 0.995),
   zx$leftrim <- trim
   hosking$mle <- delta$mle
 
-  xi.hat <- (delta$mle[3] + hosking$lme[3]) / 2
-
-  # ---- CD penalized MLE and restricted MLE ------------------------------------------
-  if (CD == TRUE) {
-    CD.mle <- rep(NA, 3)
-    CD.mle <- mle.gev.CD(xdat = data, ntry = 5)$mle  # hosking style xi
-
-    if (any(is.na(CD.mle))) {
-      zx$qua.CD <- NA
-      zx$mle.CD <- NA
-      CD.mle <- NULL
-    } else {
-      zx$qua.CD <- quagev(quant, vec2par(CD.mle, 'gev'))
+  # Optional fits use the same centered observations as the candidates.
+  if (CD || remle) {
+    CD.mle <- hosking$lme
+    if (CD) {
+      CD.mle <- mle.gev.CD(xdat=data,ntry=5)$mle
       zx$mle.CD <- CD.mle
+      if (anyNA(CD.mle)) {
+        zx$qua.CD <- rep(NA_real_,length(quant))
+        CD.mle <- NULL
+      } else zx$qua.CD <- quagev(quant,vec2par(CD.mle,'gev'))
+    }
+    if (remle) {
+      rem <- remle.gev(xdat=data,ntry=5,rest="mean",quant=quant,
+                       CD.mle=CD.mle,mle=delta$mle,second=TRUE,w.mpse=FALSE)
+      zx$remle1 <- rep_len(rem$para.remle1,3)
+      zx$qua.remle1 <- rep_len(rem$qua.remle1,length(quant))
+      zx$remle2 <- rep_len(rem$para.remle2,3)
+      zx$qua.remle2 <- rep_len(rem$qua.remle2,length(quant))
     }
   }
-
-  if (remle == TRUE) {
-    if (CD != TRUE) CD.mle <- hosking$lme
-    rem.try <- list()
-    rem.try <- remle.gev(xdat = data, ntry = 5, rest = 'mean', quant = quant,
-                         CD.mle = CD.mle, mle = delta$mle,
-                         second = TRUE, w.mpse = FALSE)
-
-    zx$remle1 <- rem.try$para.remle1
-    zx$qua.remle1 <- rem.try$qua.remle1
-    zx$remle2 <- rem.try$para.remle2
-    zx$qua.remle2 <- rem.try$qua.remle2
-  }
-  # --------------------------------------------------------------
 
   hosking$start <- start
   hosking$numk <- numk
@@ -288,116 +356,49 @@ ma.gev <- function(data = NULL, quant = c(0.98, 0.99, 0.995),
     kpar <- pick.xi
     hosking$start <- start
   }
-  hosking$kpar <- kpar
+  zx$start <- if (fix.kpar) "fixed" else hosking$start
   hosking$cov.type <- cov.type
 
   # ------- Zp and weights computing -----------------------------------
-  run <- 1
-
   xqa <- c(0.5, .65, .8, .85, .9, .925, .95, .965, .98,
            .985, .99, .9925, .995, .9965, .998, .999)
-  mywt <- list()
   hosking$pertr <- pertr
-  bmaw <- rep(0, numk)
-  wtgd <- rep(NA, numk)
-
-  mywt <- weight.com(data, numk = numk, hosking = hosking,
-                         kpar = kpar, numom = numom,
-                         xqa = xqa, varcom = varcom, boot.lme = boot.lme,
-                         cov.lme = cov.lme, surr = surr,
-                         type = type, trim = trim, cov.type = cov.type,
-                         bma = bma, pen = pen)
-
-  para3 <- mywt$prob.call$mle3
-  npara3 <- na.omit(para3)
-  numk <- nrow(npara3)
-  if (mywt$numk != numk) message("Note: numk adjusted after weight computation")
-  notid <- which(!is.na(para3[, 1]))
-  mywt$data <- data
-  para3 <- npara3
-  mywt$prob.call$mle3 <- npara3
-  kpar <- kpar[notid]
-
-  zp <- mywt$zp[, notid, drop = FALSE]
-  xzp <- mywt$xzp[, notid, drop = FALSE]
-  wtgd <- mywt$wtgd[notid]
-  mywt$wtgd <- wtgd
-  bmaw <- mywt$bmaw[notid]
-
-  if (bma != TRUE) {
-    newk <- new.kpar2(wtgd = wtgd, numk = numk, kpar = kpar)
-  } else if (bma == TRUE) {
-    newk <- new.kpar2(wtgd = bmaw, numk = numk, kpar = kpar)
-  }
-
-  numk <- newk$numk
-  aw <- newk$aw
-
-  while (aw >= 1) {
-    run <- run + 1
-    kpar <- newk$kpar2
-    hosking$kpar <- newk$kpar2
+  hosking$fixed <- fix.kpar
+  hosking$aic.rule <- aic
+  for (run in seq_len(5L)) {
+    hosking$kpar <- kpar
     hosking$numk <- numk
-
-    mywt <- list()
-    bmaw <- rep(0, numk)
-    wtgd <- rep(NA, numk)
-    para3 <- matrix(NA, nrow = numk, ncol = 3)
-    zp <- matrix(NA, numq, numk)
-
     mywt <- weight.com(data, numk = numk, hosking = hosking,
-                           kpar = newk$kpar2, numom = numom,
-                           xqa = xqa, varcom = varcom, boot.lme = boot.lme,
-                           cov.lme = cov.lme, surr = surr,
-                           type = type, trim = trim, cov.type = cov.type,
-                           bma = bma, pen = pen)
+                       kpar = kpar, numom = numom,
+                       xqa = xqa, varcom = varcom, boot.lme = boot.lme,
+                       cov.lme = cov.lme, surr = surr,
+                       type = type, trim = trim, cov.type = cov.type,
+                       bma = bma, pen = pen)
 
-    para3 <- mywt$prob.call$mle3
-    npara3 <- na.omit(para3)
-    numk <- nrow(npara3)
-    if (mywt$numk != numk) message("Note: numk adjusted in iteration")
-    notid <- which(!is.na(para3[, 1]))
+    # weight.com returns all quantities in the order of the retained fits.
     mywt$data <- data
-    para3 <- npara3
-    mywt$prob.call$mle3 <- npara3
     kpar <- mywt$kpar
-    kpar <- kpar[notid]
+    numk <- mywt$numk
+    para3 <- mywt$prob.call$mle3
+    zp <- mywt$zp
+    xzp <- mywt$xzp
+    wtgd <- mywt$wtgd
+    bmaw <- mywt$bmaw
 
-    zp <- mywt$zp[, notid, drop = FALSE]
-    xzp <- mywt$xzp[, notid, drop = FALSE]
-    wtgd <- mywt$wtgd[notid]
-    mywt$wtgd <- wtgd
-    bmaw <- mywt$bmaw[notid]
-    bmaw2 <- if (!is.null(mywt$bmaw2)) mywt$bmaw2[notid] else NULL
-
-    if (run >= 5) break
-    mxid <- which.max(wtgd)
-    bmxid <- which.max(bmaw)
-
-    tre1 <- 0.1
-    tre8 <- 0.5
-
-    if (bma != TRUE) {
-      if (wtgd[1] > tre1 | wtgd[numk] > tre1 | wtgd[mxid] > tre8) {
-        newk <- new.kpar2(wtgd = wtgd, numk = numk, kpar = kpar)
-        numk <- newk$numk
-        aw <- newk$aw
-      } else {
-        aw <- 0
-        break
-      }
+    active <- if (bma) bmaw else wtgd
+    if (fix.kpar) {
+      if (!identical(as.numeric(kpar), as.numeric(shape)) ||
+          any(!is.finite(para3)) || any(!is.finite(zp)) ||
+          any(!is.finite(active)) || !isTRUE(all.equal(sum(active), 1, tolerance=1e-8)))
+        stop("The fixed grid could not be evaluated without changing the candidates.")
+      break
     }
-
-    if (bma == TRUE) {
-      if (bmaw[1] > tre1 | bmaw[numk] > tre1 | bmaw[bmxid] > tre8) {
-        newk <- new.kpar2(wtgd = bmaw, numk = numk, kpar = kpar)
-        numk <- newk$numk
-        aw <- newk$aw
-      } else {
-        aw <- 0
-        break
-      }
-    }
+    if (run == 5L) break
+    if (run > 1L && !any(active[c(1, numk)] > 0.1, active > 0.5, na.rm = TRUE)) break
+    newk <- new.kpar2(wtgd = active, numk = numk, kpar = kpar)
+    if (newk$aw < 1) break
+    kpar <- newk$kpar2
+    numk <- newk$numk
   }
 
   idp3 <- which(is.na(para3[, 1]))
@@ -424,16 +425,22 @@ ma.gev <- function(data = NULL, quant = c(0.98, 0.99, 0.995),
     }
   }
 
+  wtgd[!is.finite(wtgd)] <- 0
   if (all(wtgd == 0)) {
+    zx$convergence <- 5
     message("All return levels are NA, returning LME quantiles")
     zx$qua.ma <- zx$qua.lme
     zx$qua.bma <- zx$qua.lme
-    class(zx) <- "magev"
-    return(zx)
+    return(.ma_units(zx, original, unit.data, center))
   }
 
   bmaw[which(is.na(bmaw))] <- 0.0
-  wtgd[which(is.na(wtgd))] <- 0.0
+  if (any(wtgd < 0) || !isTRUE(all.equal(sum(wtgd), 1, tolerance=1e-8)))
+    stop("Model weights could not be normalized.")
+
+  if (bma && !isTRUE(all.equal(sum(bmaw), 1, tolerance = 1e-8))) {
+    stop("Bayesian model weights could not be normalized.")
+  }
 
   zpf <- rep(NA, numq)
   zpf.bma <- rep(NA, numq)
@@ -460,6 +467,12 @@ ma.gev <- function(data = NULL, quant = c(0.98, 0.99, 0.995),
     surro <- surrogate(zpf.surr, xqa, init.surr = para.ma)
     zx$surr <- list()
     zx$surr$par <- as.vector(surro$par)
+    if (bma) {
+      # Keep the original MA fit available alongside the BMA diagnostic.
+      surro.bma <- surrogate(t(bmaw) %*% t(xzp), xqa,
+                             init.surr = t(bmaw) %*% para3)
+      zx$surr$par.bma <- as.vector(surro.bma$par)
+    }
   }
 
   # ----- Predictive posterior variance ----------------
@@ -517,9 +530,41 @@ ma.gev <- function(data = NULL, quant = c(0.98, 0.99, 0.995),
     zx$run.numk <- numk
   }
 
+  colnames(para3) <- c("mu", "sigma", "xi")
+  zx$candidates <- para3
+  zx$zp <- zp
   zx$run_kpar <- run
   zx$original.numk <- org.numk
 
-  class(zx) <- "magev"
-  return(zx)
+  .ma_units(zx, original, unit.data, center)
+}
+
+# Convert every dimensional quantity back together. A change in units
+# affects covariance entries twice and leaves the shape unchanged.
+.ma_units <- function(z, data, unit, center) {
+  z$data <- data
+  scale <- c(unit,unit,1)
+  restore <- function(par) par*scale+c(center,0,0)
+  for (nm in c("mle.hosking","lme","mle.CD","remle1","remle2")) {
+    if (length(z[[nm]]) == 3L) z[[nm]] <- restore(z[[nm]])
+  }
+  for (nm in c("mle.cov3","lme.cov3")) {
+    if (!is.null(z[[nm]])) z[[nm]] <- z[[nm]] * outer(scale,scale)
+  }
+  for (nm in c("qua.mle","qua.lme","qua.CD","qua.remle1","qua.remle2",
+               "qua.ma","qua.bma","zp")) {
+    if (!is.null(z[[nm]])) z[[nm]] <- center + z[[nm]]*unit
+  }
+  for (nm in c("qua.se.mle.delta","qua.se.lme.boots",
+               "fixw.se.ma","ranw.se.ma","pred.se.bma","bma.se.between",
+               "bma.se.within")) {
+    if (!is.null(z[[nm]])) z[[nm]] <- z[[nm]] * unit
+  }
+  if (!is.null(z$candidates)) {
+    z$candidates[,1] <- center + unit*z$candidates[,1]
+    z$candidates[,2] <- unit*z$candidates[,2]
+  }
+  if (!is.null(z$surr)) z$surr <- lapply(z$surr, restore)
+  class(z) <- "magev"
+  z
 }

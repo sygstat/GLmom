@@ -33,6 +33,7 @@ for \code{pen="beta"}, choices 1-6 give (p, c1, c2) =
 (6,3,1), (6,5,2), (6,7,3), (2,3,0.5), (2,5,1), (2,7,1.5);
 for \code{pen="norm"}, choices 1-4 give (mu, std) =
 (-0.5,0.25), (-0.5,0.15), (-0.6,0.25), (-0.6,0.15).
-These presets follow Table 1 and Eq. (15) of Shin et al. (2025).
+See Table 1 and Eq. (15) in Shin et al. (2026) for the beta and normal
+presets, respectively.
 }
 \keyword{internal}

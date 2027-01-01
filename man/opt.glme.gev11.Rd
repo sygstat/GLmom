@@ -19,7 +19,11 @@ opt.glme.gev11(
   c0 = 0.35,
   c1 = 3,
   c2 = 2,
-  opt.choose = "nllh"
+  opt.choose = "nllh",
+  time = seq_along(xdat),
+  starts = NULL,
+  pen.weight = 1,
+  strict.beta = FALSE
 )
 }
 \arguments{
@@ -35,9 +39,13 @@ opt.glme.gev11(
 
 \item{model}{Model name ("gev11").}
 
-\item{pen, mu, std, p, q, c0, c1, c2}{Penalty settings.}
+\item{pen, mu, std, p, q, c0, c1, c2, pen.weight, strict.beta}{Penalty settings.}
 
 \item{opt.choose}{"nllh" or "gof".}
+
+\item{time}{Observed time indices.}
+
+\item{starts}{Optional common starting matrix for sensitivity analysis.}
 }
 \value{
 A list with para.glme, nllh.glme, convergence
@@ -49,6 +57,6 @@ Internal driver of \code{\link{glme.gev11}}. For
 minimizes \code{\link{nllh.glme.gev11}} from several starting points,
 using the fixed asymptotic covariance matrix of the first three sample
 L-moments (computed for n=300 and rescaled by 300/n; see Eq. (26) of
-Shin et al., 2025).
+Shin et al., 2026).
 }
 \keyword{internal}

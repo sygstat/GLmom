@@ -13,7 +13,8 @@ wlik.xifix(
   varcom = FALSE,
   type = NULL,
   prior = NULL,
-  trim = NULL
+  trim = NULL,
+  aic.rule = "legacy"
 )
 }
 \arguments{
@@ -34,6 +35,8 @@ wlik.xifix(
 \item{prior}{Numeric vector of BMA prior values.}
 
 \item{trim}{Left trimming level.}
+
+\item{aic.rule}{Weight convention from \code{\link{ma.gev}}.}
 }
 \value{
 A list containing:

@@ -4,7 +4,13 @@
 \alias{strup.gev11}
 \title{Weighted least squares estimation for the non-stationary GEV11 model}
 \usage{
-strup.gev11(xdat, init.rob = TRUE, wls.rob = FALSE, strup.fin.rob = TRUE)
+strup.gev11(
+  xdat,
+  init.rob = TRUE,
+  wls.rob = FALSE,
+  strup.fin.rob = TRUE,
+  time = seq_along(xdat)
+)
 }
 \arguments{
 \item{xdat}{A numeric vector of data to be fitted.}
@@ -18,6 +24,11 @@ ordinary least squares.}
 
 \item{strup.fin.rob}{If TRUE (default), the final location trend
 re-specification uses robust regression.}
+
+\item{time}{Positive, strictly increasing time indices, one per observation.
+Use the original indices for incomplete series, for example, 1, 2, 4.
+Set the origin near the start of the series rather than using calendar
+years directly. The default is the observation number.}
 }
 \value{
 A list containing:
@@ -30,8 +41,23 @@ A list containing:
 Estimates the parameters of the non-stationary GEV11 model by the
 weighted least squares (WLS) method of Strupczewski and Kaczmarek (2001),
 with the final-specification modification described in Shin et al.
-(2025b, JKSS). The result is used as the pre-estimate (starting value)
+(2025, JKSS). The result is used as the pre-estimate (starting value)
 by \code{\link{glme.gev11}} and \code{\link{lme.gev11}}.
+}
+\details{
+The regressions are performed after division by the sample
+standard deviation. The fitted trend is used without perturbations,
+and the parameter estimates are returned in the original units.
+The regression of log absolute residuals stops if a residual is zero
+within 100 times machine precision times the largest absolute response
+or fitted value. Robust regressions must converge. If the final robust
+location regression fails, it is retried after removing a linear
+trend and rescaling the remainder. The trend and scale are restored
+before returning the coefficients. Warnings from the first attempt
+are retained. The modification includes a reference point at time zero.
+For years 1962 to 2008, for instance, use year minus 1961 throughout
+training, deletion, and prediction. Changing this origin can change
+the estimated trend.
 }
 \examples{
 data(PhliuAgromet)

@@ -30,9 +30,10 @@ pk.norm.stnary(para = c(100, 20, -0.2), mu = -0.5, std = 0.2)
 
 }
 \references{
-Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2025). Generalized method of
-L-moment estimation for stationary and nonstationary extreme value models.
-arXiv preprint arXiv:2512.20385. \doi{10.48550/arXiv.2512.20385}
+Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2026). Generalized method of
+L-moment estimation for hydrological data.
+\emph{Hydrological Sciences Journal}, 71(16), 3586-3604.
+\doi{10.1080/02626667.2026.2729471}
 }
 \seealso{
 \code{\link{pk.beta}} for the beta penalty,

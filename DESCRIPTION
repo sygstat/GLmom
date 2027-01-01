@@ -1,7 +1,7 @@
 Package: GLmom
 Type: Package
 Title: Generalized L-Moments Estimation for Extreme Value Distributions
-Version: 2.0.1
+Version: 2.10.0
 Authors@R: c(
       person(given = "Yonggwan",
              family = "Shin",
@@ -31,14 +31,39 @@ Authors@R: c(
 Description: Provides generalized L-moments estimation methods for the
     generalized extreme value ('GEV') distribution. Implements both stationary
     'GEV' and non-stationary 'GEV11' models where location and scale parameters
-    vary with time. Includes various penalty functions (Martins-Stedinger,
+    vary with time. Fits location and log-scale regressions with separate
+    covariates for ordinary and penalized estimation. Shares preliminary
+    slopes across fits and averages conditional quantiles over a fixed
+    grid of shapes. Offers joint estimation of the preliminary slopes
+    by Gumbel regression, paired bootstrap contrasts and validation
+    on disjoint training and assessment sets. Evaluates model and method
+    selection by nested validation. Scores exceedance counts and order
+    statistics over a forecast horizon under different assumptions on
+    dependence. Compares complete forecast paths with fitted models.
+    Uses an empirical checkerboard copula to combine marginal
+    distributions with historical rank dependence. Allows specified
+    slopes for conditional fitting. Checks for alternative solutions of
+    transformed L-moment equations and compares their return levels.
+    Matches archived forecasts to
+    decision times and accounts for delays in the release of block maxima.
+    Combines alternative covariate paths
+    and fitted models for predictive quantiles and count probabilities. Checks
+    fitted support and extrapolation in the joint regression design.
+    Calculates exceedance probabilities and design levels for sequences
+    of block maxima under independence or unknown dependence. Supports
+    fixed-design parametric bootstrap comparisons. Bounds differences
+    in exceedance count probabilities under a common dependence structure.
+    Includes various penalty functions (Martins-Stedinger,
     Park, Cannon, Coles-Dixon) for shape parameter regularization.
+    Includes a shape profile solver, numerical bounds on the stationary
+    objective and case deletion analysis of return levels under different
+    penalties. Supports incomplete time series with observed time indices.
     Also provides model averaging estimation ('ma.gev') that combines MLE and
-    L-moment methods with multiple weighting schemes for robust high quantile
-    estimation. The 'GLME' methodology is described in Shin et al. (2025a)
-    <doi:10.48550/arXiv.2512.20385>. The non-stationary L-moment method
-    is based on Shin et al. (2025b) <doi:10.1007/s42952-025-00325-3>.
-    The model averaging method is described in Shin et al. (2026)
+    L-moment methods with multiple weighting schemes for high quantile
+    estimation. The 'GLME' methodology is described in Shin et al. (2026)
+    <doi:10.1080/02626667.2026.2729471>. The non-stationary L-moment method
+    is based on Shin et al. (2025) <doi:10.1007/s42952-025-00325-3>.
+    The stationary model averaging method is described in Shin et al. (2026)
     <doi:10.1007/s00477-025-03167-x>.
     See also Hosking (1990) <doi:10.1111/j.2517-6161.1990.tb01775.x> for
     L-moments theory and Martins and Stedinger (2000)
@@ -50,5 +75,6 @@ Encoding: UTF-8
 LazyData: true
 RoxygenNote: 7.3.3
 Imports: lmomco, nleqslv, stats, methods, robustbase, ismev, Rsolnp, zoo, graphics
+Suggests: lpSolve
 Depends:
     R (>= 3.5.0)

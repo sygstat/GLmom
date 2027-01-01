@@ -4,13 +4,18 @@
 \alias{GN16.gev11}
 \title{GN16 estimation for the non-stationary GEV11 model}
 \usage{
-GN16.gev11(xdat, rob = FALSE)
+GN16.gev11(xdat, rob = FALSE, time = seq_along(xdat))
 }
 \arguments{
 \item{xdat}{A numeric vector of data to be fitted.}
 
 \item{rob}{If TRUE, uses robust regression in the internal steps
 (default FALSE).}
+
+\item{time}{Positive, strictly increasing time indices, one per observation.
+Use the original indices for incomplete series, for example, 1, 2, 4.
+Set the origin near the start of the series rather than using calendar
+years directly. The default is the observation number.}
 }
 \value{
 A list containing:
@@ -23,8 +28,10 @@ A list containing:
 \description{
 Estimates the parameters of the non-stationary GEV11 model by the
 quantile-based GN16 method (Gilleland and Katz, 2016; as adapted in
-Shin et al., 2025b), with both the original and the modified
-specification returned.
+Shin et al., 2025), with both the original and the modified
+specification returned. A centered residual indistinguishable from
+zero at working precision prevents log-scale regression, as in
+\code{\link{strup.gev11}}.
 }
 \examples{
 data(PhliuAgromet)

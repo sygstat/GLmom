@@ -1,6 +1,18 @@
 # Penalty (preference) functions for the GEV shape parameter
 # Shared by the stationary (glme.gev) and non-stationary (glme.gev11) methods.
 
+# This is the condition used in pk.beta(), evaluated once per fit for reporting.
+.inactive_beta_center <- function(center) center >= 0.5
+
+.beta_status <- function(center, q) {
+  if (!is.null(q)) return("fixed")
+  if (!.inactive_beta_center(center)) return("adaptive")
+  warning("The initial shape estimate is at least 0.5. ",
+          "The adaptive beta penalty is constant and does not affect ",
+          "the minimizer.", call. = FALSE)
+  "constant"
+}
+
 #' Beta function integrand for penalty calculation
 #'
 #' @param w Integration variable.
@@ -69,9 +81,10 @@ MS_pk = function(para=para, p=6, q=9){
 #' @return Preference function value (scalar).
 #'
 #' @references
-#' Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2025). Generalized method of
-#' L-moment estimation for stationary and nonstationary extreme value models.
-#' arXiv preprint arXiv:2512.20385. \doi{10.48550/arXiv.2512.20385}
+#' Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2026). Generalized method of
+#' L-moment estimation for hydrological data.
+#' \emph{Hydrological Sciences Journal}, 71(16), 3586-3604.
+#' \doi{10.1080/02626667.2026.2729471}
 #'
 #' @seealso \code{\link{pk.beta}} for the beta penalty,
 #'   \code{\link{MS_pk}} for the Martins-Stedinger penalty,
@@ -104,7 +117,10 @@ new_pf_norm = pk.norm.stnary
 #' \eqn{(\max(-1, \hat\xi - c_0),\; \min(0.3, \hat\xi + c_0))} where
 #' \eqn{\hat\xi} is \code{lme.center[3]}, and
 #' \eqn{q = p + \min(|\hat\xi| c_1, c_2)} for \eqn{\hat\xi \le -0.05}
-#' (otherwise \eqn{q = p}). When \code{q} is given (fixed mode), the support
+#' (otherwise \eqn{q = p}). If the initial shape estimate is at least
+#' 0.5, the adaptive penalty is constant at \code{1e-100} for every
+#' candidate. The fitting functions warn once in this case.
+#' When \code{q} is given (fixed mode), the support
 #' is \code{(min.xi, max.xi)}; this mode is used for the fixed literature
 #' penalties ("ms", "park", "cannon").
 #'
@@ -130,9 +146,10 @@ new_pf_norm = pk.norm.stnary
 #' }
 #'
 #' @references
-#' Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2025). Generalized method of
-#' L-moment estimation for stationary and nonstationary extreme value models.
-#' arXiv preprint arXiv:2512.20385. \doi{10.48550/arXiv.2512.20385}
+#' Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2026). Generalized method of
+#' L-moment estimation for hydrological data.
+#' \emph{Hydrological Sciences Journal}, 71(16), 3586-3604.
+#' \doi{10.1080/02626667.2026.2729471}
 #'
 #' @seealso \code{\link{pk.norm.stnary}} for the normal penalty,
 #'   \code{\link{MS_pk}} for the Martins-Stedinger penalty,
@@ -149,42 +166,104 @@ pk.beta = function(para=NULL, lme.center=NULL, p=NULL,
                    q=NULL, min.xi=-1.0, max.xi=0.5,
                    c0=0.35, c1=10, c2=2){
 
-  pk=list()
+  b <- .beta_parameters(lme.center[3], p, q, c0, c1, c2, min.xi, max.xi)
+  list(pk.one = exp(-.beta_cost(para[3], b)), p = b$p, q = b$q)
+}
 
-  if(is.null(q)){
-
-    aa= max(-1, lme.center[3]-c0)
-    bb= min(0.3, lme.center[3]+c0)
-    al=min(aa,bb)
-    bl=max(aa,bb)
-
-    if(lme.center[3] <= -0.05) {
-      cut= min(lme.center[3], -0.05)
-      qlim= min(abs(cut)*c1, c2)
-    }else{ qlim =0.0 }
-
-    q=p+qlim
-
-  }else if(!is.null(q)){
-    lme.center= c(0,0,0)
-    al= min.xi; bl=max.xi
+.beta_parameters <- function(center, p, q, c0, c1, c2, lo = -1, hi = 0.5) {
+  fixed <- !is.null(q)
+  if (!fixed) {
+    lo <- max(-1, center - c0)
+    hi <- min(0.3, center + c0)
+    q <- p + if (center <= -0.05) min(abs(center) * c1, c2) else 0
   }
+  active <- fixed || !.inactive_beta_center(center)
+  if (active && lo >= hi) stop("Empty beta support. Check c0 and the initial shape.")
+  list(p = p, q = q, lo = lo, hi = hi, active = active)
+}
 
-  Be  <- integrate(Befun, lower=al, upper=bl,
-                   al=al, bl=bl, p=p, q=q)[1]$value
-
-  pk$pk.one=1e-100
-  if(lme.center[3] < 0.5){
-    if( (para[3] > al) & (para[3] < bl) ) {
-      pk$pk.one <- ((-al+para[3])^(p-1))*((bl-para[3])^(q-1))/ Be
-    }else{
-      pk$pk.one = 1e-100
-    }
+.beta_cost <- function(xi, b, strict.beta = FALSE) {
+  outside <- if (strict.beta && b$active) Inf else -log(1e-100)
+  value <- rep(outside, length(xi))
+  inside <- b$active & xi > b$lo & xi < b$hi
+  width <- b$hi - b$lo
+  if (any(inside)) {
+    value[inside] <- log(width) -
+      stats::dbeta((xi[inside] - b$lo) / width, b$p, b$q, log = TRUE)
   }
-  if(is.na(pk$pk.one)) pk$pk.one=1e-100
-  pk$p=p
-  pk$q=q
-  return(pk)
+  value
+}
+
+.fixed_beta <- function(pen) {
+  pq <- switch(pen, ms=c(6,9), park=c(2.5,2.5), cannon=c(2,3.3),
+               stop("Unknown beta penalty."))
+  list(p=pq[1], q=pq[2], lo=-0.5, hi=0.5, active=TRUE)
+}
+
+.beta_spec <- function(center, spec) {
+  if (spec$pen != "beta") return(.fixed_beta(spec$pen))
+  .beta_parameters(center,spec$p,spec$q,spec$c0,spec$c1,spec$c2)
+}
+
+# The finite penalty outside a beta interval can be outweighed by the
+# distance term. Separate this from an inactive or absent preference.
+.outside_beta <- function(xi, center, spec) {
+  if (!is.character(spec$pen) || !spec$pen %in% c("beta","ms","park","cannon"))
+    return(NA)
+  b <- .beta_spec(center,spec)
+  if (!b$active) return(NA)
+  xi <= b$lo || xi >= b$hi
+}
+
+.check_outside <- function(outside) {
+  if (any(outside,na.rm=TRUE))
+    warning("A fitted shape is outside active beta support. ",
+            "The outside cost is finite. Use strict.beta = TRUE to exclude such shapes.",
+            call.=FALSE)
+}
+
+# Keep the rule in the fit. Evaluate 3/n at the sample size used for
+# each fit, including when a case is omitted. Older fits have no rule.
+.pen_weight <- function(pen.weight, n) {
+  if (identical(pen.weight, "3/n")) {
+    if (!.scalar_number(n) || n < 1) stop("A sample is needed for the 3/n rule.")
+    return(3/n)
+  }
+  if (!.scalar_number(pen.weight) || pen.weight <= 0)
+    stop('Use a positive pen.weight or "3/n". Use pen = "no" for an unpenalized fit.')
+  unname(pen.weight)
+}
+
+.spec_weight <- function(spec, P) {
+  if (is.null(spec$pen.weight)) 1 else .pen_weight(spec$pen.weight, P$n)
+}
+
+.check_strict <- function(strict.beta, pen) {
+  if (!is.logical(strict.beta) || length(strict.beta) != 1L ||
+      !is.null(dim(strict.beta)) || is.na(strict.beta))
+    stop("strict.beta must be TRUE or FALSE.")
+  if (strict.beta && (!is.character(pen) ||
+      !tolower(pen) %in% c("beta", "ms", "park", "cannon")))
+    stop("strict.beta requires a built-in beta penalty.")
+}
+
+# Both the scalar and profile solvers use the same penalty on the log scale.
+.penalty_cost <- function(xi, pen, center, p, q, c0, c1, c2, mu, std,
+                          strict.beta=FALSE) {
+  if (is.function(pen)) {
+    cost <- pen(xi)
+    if (!is.numeric(cost) || !is.null(dim(cost)) || length(cost) != length(xi) ||
+        anyNA(cost) || any(cost == -Inf))
+      stop("A custom penalty must return one finite cost or +Inf per shape.")
+    return(unname(cost))
+  }
+  switch(pen,
+    no = rep(0, length(xi)),
+    cd = ifelse(xi <= -1, 1e6, pmax(0, -xi / (1 + xi))),
+    norm = -log1p(dnorm(xi, mu, std)),
+    beta = .beta_cost(xi, .beta_parameters(center, p, q, c0, c1, c2), strict.beta),
+    ms = , park = , cannon = .beta_cost(xi, .fixed_beta(pen), strict.beta),
+    stop("Unknown penalty."))
 }
 
 #' @rdname pk.beta
@@ -201,7 +280,8 @@ pk.beta.stnary = pk.beta
 #' (6,3,1), (6,5,2), (6,7,3), (2,3,0.5), (2,5,1), (2,7,1.5);
 #' for \code{pen="norm"}, choices 1-4 give (mu, std) =
 #' (-0.5,0.25), (-0.5,0.15), (-0.6,0.25), (-0.6,0.15).
-#' These presets follow Table 1 and Eq. (15) of Shin et al. (2025).
+#' See Table 1 and Eq. (15) in Shin et al. (2026) for the beta and normal
+#' presets, respectively.
 #'
 #' @param pen Penalty name (character).
 #' @param pen.choice Preset number or NULL.
@@ -212,12 +292,16 @@ pk.beta.stnary = pk.beta
 check.penalty = function(pen=NULL,pen.choice=NULL,p=NULL,
                          c1=NULL,c2=NULL,mu=NULL,std=NULL){
 
-  if(is.null(pen) | !is.character(pen)) {
+  if (!is.character(pen) || length(pen) != 1L || is.na(pen)) {
     stop("pen should be given as a character")}
   if(pen=="Beta" ) pen="beta"  ;  if(pen=="CD") pen="cd"
   if(pen=="MS") pen="ms"       ;  if(pen=="Park") pen="park"
   if(pen=="normal") pen="norm" ;  if(pen=="Cannon") pen="cannon"
 
+  if (!pen %in% c("beta", "norm", "no", "ms", "park", "cannon", "cd"))
+    stop("Unknown penalty: ", pen)
+  if (!is.null(pen.choice) && !.scalar_number(pen.choice))
+    stop("pen.choice must be a single integer or NULL.")
   if(pen=='beta' & is.null(pen.choice)){
     if(is.null(p) | is.null(c1) | is.null(c2)){
       stop("if pen.choice is null, p, c1, c2 should be specified")}
@@ -246,6 +330,11 @@ check.penalty = function(pen=NULL,pen.choice=NULL,p=NULL,
     mu= mustd[pen.choice,1]
     std=mustd[pen.choice,2]
   }
+  if (pen == "beta" && (!.scalar_number(p) || p <= 0 ||
+      !.scalar_number(c1) || !.scalar_number(c2) || c1 < 0 || c2 < 0))
+    stop("Use p > 0 and finite nonnegative c1 and c2.")
+  if (pen == "norm" && (!.scalar_number(mu) || !.scalar_number(std) || std <= 0))
+    stop("Use finite mu and positive std.")
   result=list(pen=pen, p=p, c1=c1, c2=c2, mu=mu, std=std)
   return(result)
 }
@@ -266,43 +355,25 @@ check.penalty = function(pen=NULL,pen.choice=NULL,p=NULL,
 #' @param lme Center (L-moment pre-estimate) for the adaptive beta penalty.
 #' @param pen Penalty type.
 #' @param p,c0,c1,c2,q Hyperparameters for the beta penalty.
+#' @param strict.beta Assign infinite cost outside active beta support.
 #' @return Negative log prior value (scalar).
 #' @keywords internal
 penalty.fun = function(par, mu=NULL, std=NULL, lme=NULL, pen='beta',
-                       p=NULL, c0=0.35, c1=NULL, c2=NULL, q=NULL){
-
-  if(pen=='norm' | pen=="normal"){
-
-    pk = -log( pk.norm.stnary(para=par, mu=mu, std=std) )
-
-  }else if(pen=='beta' | pen=="Beta"){
-
-    pk = -log( pk.beta(para=par, lme.center=lme, p=p, q=q,
-                       c0=c0, c1=c1, c2=c2)$pk.one )
-
-  }else if(pen=='ms' | pen=="MS"){
-
-    pk = -log( pk.beta(para=par, p=6, q=9, min.xi=-0.5)$pk.one )
-
-  }else if(pen=="park" | pen=="Park"){
-
-    pk = -log( pk.beta(para=par, p=2.5, q=2.5, min.xi=-0.5)$pk.one )
-
-  }else if(pen=="cannon" | pen=="Cannon"){
-
-    pk = -log( pk.beta(para=par, p=2, q=3.3, min.xi=-0.5)$pk.one )
-
-  }else if(pen=="cd" | pen=="CD"){
-
-    if (par[3] >= 0) { pk = 0
-    }else if (par[3] > -1 & par[3] < 0) {
-      pk = (1/(1 + par[3])) - 1
-    }else{ pk = 10^6 }
-
-  }else if(pen=='no'){
-    pk = 0
-  }else{
-    stop("unknown penalty type: ", pen)
+                       p=NULL, c0=0.35, c1=NULL, c2=NULL, q=NULL,
+                       strict.beta=FALSE){
+  if (is.character(pen)) {
+    pen <- tolower(pen)
+    if (pen == "normal") pen <- "norm"
   }
-  pk
+  .penalty_cost(par[3], pen, lme[3], p, q, c0, c1, c2, mu, std, strict.beta)
+}
+
+.scalar_number <- function(x) {
+  is.numeric(x) && length(x) == 1L && is.null(dim(x)) && is.finite(x)
+}
+
+.check_beta <- function(c0, q) {
+  if (!.scalar_number(c0) || c0 <= 0 ||
+      (!is.null(q) && (!.scalar_number(q) || q <= 0)))
+    stop("Use positive c0 and, if supplied, positive q.")
 }

@@ -4,7 +4,12 @@
 \alias{make.qmax.gev11}
 \title{Construct pseudo-maxima for the GN16 method}
 \usage{
-make.qmax.gev11(xdat = NULL, orig.para = NULL, rob = FALSE)
+make.qmax.gev11(
+  xdat = NULL,
+  orig.para = NULL,
+  rob = FALSE,
+  time = seq_along(xdat)
+)
 }
 \arguments{
 \item{xdat}{Numeric data vector.}
@@ -12,6 +17,8 @@ make.qmax.gev11(xdat = NULL, orig.para = NULL, rob = FALSE)
 \item{orig.para}{Initial parameter vector (mu0, mu1, sigma0, sigma1, xi).}
 
 \item{rob}{If TRUE, uses robust regression.}
+
+\item{time}{Observed time indices.}
 }
 \value{
 A list with sig0, sig1, and qmax.

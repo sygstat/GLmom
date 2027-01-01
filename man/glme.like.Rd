@@ -18,7 +18,9 @@ glme.like(
   c1 = c1,
   c2 = c2,
   c0 = 0.35,
-  q = NULL
+  q = NULL,
+  pen.weight = 1,
+  strict.beta = FALSE
 )
 }
 \arguments{
@@ -49,6 +51,18 @@ glme.like(
 \item{c0}{Half-width of the adaptive beta penalty support (default 0.35).}
 
 \item{q}{Optional fixed second shape parameter for the beta penalty.}
+
+\item{pen.weight}{Positive multiplier of the negative log preference in
+equation (11) of Shin et al. (2026). The default is 1. Use
+\code{"3/n"} to recompute the weight for each sample, including
+after case deletion, or supply a fixed number. For an unpenalized
+fit use \code{pen="no"}.}
+
+\item{strict.beta}{If TRUE, exclude shapes outside the open interval
+of an active built-in beta preference. By default the preference
+outside is \eqn{10^{-100}}, so the cost there also decreases as
+the weight decreases. Inactive adaptive penalties remain constant.
+With strict support a local optimizer may fail at infeasible starts.}
 }
 \value{
 A numeric value representing the penalized negative log-likelihood.
@@ -65,7 +79,7 @@ The function performs the following steps:
 3. Computes the difference between expected and sample L-moments.
 4. Calculates the generalized L-moments distance.
 5. Applies a penalization term based on the specified method.
-6. Returns the sum of the L-moments distance and the penalization term.
+6. Adds half the distance, the normalizing constant and the penalty.
 }
 \examples{
 data(haenam)
@@ -80,9 +94,10 @@ glme.like(par = lme_par, xdat = x, slmgev = slm,
 
 }
 \references{
-Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2025). Generalized method of
-L-moment estimation for stationary and nonstationary extreme value models.
-arXiv preprint arXiv:2512.20385. \doi{10.48550/arXiv.2512.20385}
+Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2026). Generalized method of
+L-moment estimation for hydrological data.
+\emph{Hydrological Sciences Journal}, 71(16), 3586-3604.
+\doi{10.1080/02626667.2026.2729471}
 }
 \seealso{
 \code{\link{glme.gev}} which calls this function for optimization.

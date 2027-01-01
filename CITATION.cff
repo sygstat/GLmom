@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "GLmom: Generalized L-Moments Estimation for Extreme Value Distributions"
-version: 2.0.0
-date-released: 2026-02-05
+version: 2.10.0
+doi: "10.32614/CRAN.package.GLmom"
 url: "https://github.com/sygstat/GLmom"
 repository-code: "https://github.com/sygstat/GLmom"
 license: GPL-3.0-or-later
@@ -57,19 +57,22 @@ preferred-citation:
       given-names: Jihong
     - family-names: Park
       given-names: Jeong-Soo
-  title: "Generalized method of L-moment estimation for stationary and nonstationary extreme value models"
-  journal: "arXiv preprint"
-  year: 2025
-  volume: "arXiv:2512.20385"
-  doi: "10.48550/arXiv.2512.20385"
-  url: "https://arxiv.org/abs/2512.20385"
+  title: "Generalized method of L-moment estimation for hydrological data"
+  journal: "Hydrological Sciences Journal"
+  year: 2026
+  volume: 71
+  issue: 16
+  start: 3586
+  end: 3604
+  doi: "10.1080/02626667.2026.2729471"
+  url: "https://doi.org/10.1080/02626667.2026.2729471"
 references:
   - type: article
     authors:
       - family-names: Shin
-        given-names: Yonggwan
-      - family-names: Shin
         given-names: Yire
+      - family-names: Shin
+        given-names: Yonggwan
       - family-names: Park
         given-names: Jeong-Soo
     title: "Building nonstationary extreme value model using L-moments"
@@ -92,6 +95,6 @@ references:
     year: 2026
     volume: 40
     issue: 2
-    pages: "47"
+    start: 47
     doi: "10.1007/s00477-025-03167-x"
     url: "https://doi.org/10.1007/s00477-025-03167-x"

@@ -3,45 +3,6 @@
 # L-me under a preference (prior) function for stationary GEV
 # ---------------------------------------------------------------
 
-#' Initialize parameters for GEV MLE estimation
-#'
-#' @description
-#' This function initializes parameters for GEV maximum likelihood estimation.
-#'
-#' @param data A numeric vector of data to be fitted.
-#' @param ntry Number of initial parameter sets to generate.
-#'
-#' @details
-#' The function generates `ntry` sets of initial parameters for the GEV distribution.
-#' It uses L-moment estimates as a starting point and then generates additional
-#' sets of parameters using random perturbations.
-#'
-#' @return A matrix with `ntry` rows and 3 columns, where each row represents
-#' a set of initial parameters (location, scale, shape) for the GEV distribution.
-#'
-#' @author Yonggwan Shin, Seokkap Ko, Jihong Park, Yire Shin, Jeong-Soo Park
-#' @keywords internal
-init.gevmax <-function(data=NULL, ntry=NULL){
-
-  if(ntry < 3) ntry=3
-  init <-matrix(NA, ntry, 3)
-
-  lmom_init = lmoms(data, nmom=3)
-  init[1,] <- pargev(lmom_init)$para
-
-  sd1= max(abs(init[1,1])*0.1, 5)
-  sd2= max(init[1,2]*2, 2)
-
-  maxm2=ntry-1
-  init[2:ntry,1] <- init[1,1]+rnorm(n=maxm2, mean=0, sd = sd1)
-  init[2:ntry,2] <- init[1,2]+rnorm(n=maxm2, mean=4, sd = sd2)
-  init[2:ntry,3] <- runif(n=maxm2, min= -0.45, max=0.4)
-  init[2:ntry,2] = pmax(0.1, init[2:ntry,2])
-
-  return(init)
-}
-
-
 #' Initialize starting values for GLME optimization
 #'
 #' @description
@@ -79,10 +40,13 @@ init.glme = function(data = NULL, ntry = NULL, model="gev00",
 {
   if(is.null(data) & !is.null(xdat)) data <- xdat  # v1.x compatibility
 
+  if (is.null(ntry)) ntry <- 2L
+  if (!.scalar_number(ntry) || ntry < 1 || ntry != floor(ntry))
+    stop("ntry must be a positive integer.")
   if (ntry < 2) ntry <- 2
   init <- matrix(NA, ntry, 3)
 
-  init[2, 1:3] <- pargev(lmoms(data, nmom = 3))$para[1:3]
+  init[2, 1:3] <- .lme_start(.sample_l3(data))
   init[1, 1:3] = c(mean(data)*0.75, sd(data)*0.5,
                    max(init[2,3]-0.03,-0.99))
 
@@ -123,7 +87,7 @@ boot.cov = function(xdat,BB){
 
   for(ib in 1:BB){
     idx= sample.int(ns,ns,replace=TRUE)
-    sam.lmom[ib,1:3]= lmoms(xdat[idx],nmom=3)$lambdas
+    sam.lmom[ib,1:3] <- .sample_l3(xdat[idx])
   }
   cov(sam.lmom)
 }
@@ -149,6 +113,16 @@ boot.cov = function(xdat,BB){
 #' @param c2 Upper limit parameter for beta penalty.
 #' @param c0 Half-width of the adaptive beta penalty support (default 0.35).
 #' @param q Optional fixed second shape parameter for the beta penalty.
+#' @param pen.weight Positive multiplier of the negative log preference in
+#'   equation (11) of Shin et al. (2026). The default is 1. Use
+#'   \code{"3/n"} to recompute the weight for each sample, including
+#'   after case deletion, or supply a fixed number. For an unpenalized
+#'   fit use \code{pen="no"}.
+#' @param strict.beta If TRUE, exclude shapes outside the open interval
+#'   of an active built-in beta preference. By default the preference
+#'   outside is \eqn{10^{-100}}, so the cost there also decreases as
+#'   the weight decreases. Inactive adaptive penalties remain constant.
+#'   With strict support a local optimizer may fail at infeasible starts.
 #'
 #' @details
 #' The function performs the following steps:
@@ -157,15 +131,16 @@ boot.cov = function(xdat,BB){
 #' 3. Computes the difference between expected and sample L-moments.
 #' 4. Calculates the generalized L-moments distance.
 #' 5. Applies a penalization term based on the specified method.
-#' 6. Returns the sum of the L-moments distance and the penalization term.
+#' 6. Adds half the distance, the normalizing constant and the penalty.
 #'
 #' @return A numeric value representing the penalized negative log-likelihood.
 #' A lower value indicates a better fit.
 #'
 #' @references
-#' Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2025). Generalized method of
-#' L-moment estimation for stationary and nonstationary extreme value models.
-#' arXiv preprint arXiv:2512.20385. \doi{10.48550/arXiv.2512.20385}
+#' Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2026). Generalized method of
+#' L-moment estimation for hydrological data.
+#' \emph{Hydrological Sciences Journal}, 71(16), 3586-3604.
+#' \doi{10.1080/02626667.2026.2729471}
 #'
 #' @seealso \code{\link{glme.gev}} which calls this function for optimization.
 #'
@@ -184,23 +159,25 @@ boot.cov = function(xdat,BB){
 #' @export
 glme.like = function(par, xdat=xdat, slmgev=slmgev, covinv=covinv,
                      lcovdet=lcovdet, mu=mu, std=std, lme=lme,
-                     pen=pen, p=p, c1=c1, c2=c2, c0=0.35, q=NULL){
+                     pen=pen, p=p, c1=c1, c2=c2, c0=0.35, q=NULL,
+                     pen.weight=1, strict.beta=FALSE){
 
   if( par[2] <= 0) return(10^8)
   if( abs(par[3]) >= 1) return(10^8)
-  if( abs(par[3]) <= 1e-5) par[3]= -1e-5
-
-  emom= lmomgev( vec2par(par,type='gev') )$lambdas[1:3]
-  if( any(is.na(emom[1:3])) ) return(10^8)
+  f <- .gev_factors(par[3])
+  second <- par[2] * f$factor
+  emom <- c(par[1] - par[2] * f$delta, second, second * f$tau)
+  if (any(!is.finite(emom))) return(1e8)
 
   zvec= emom - slmgev$lambdas[1:3]
 
   gld= t(zvec) %*% covinv %*% zvec
   prob.norm =  gld/2  + (3/2)*log(2*pi) + lcovdet/2
 
+  .check_strict(strict.beta,pen)
   pk_beta = penalty.fun(par=par, mu=mu, std=std, lme=lme,
-                    pen=pen, p=p, c0=c0, c1=c1, c2=c2, q=q)
-  as.numeric(prob.norm + pk_beta)
+                    pen=pen, p=p, c0=c0, c1=c1, c2=c2, q=q, strict.beta=strict.beta)
+  as.numeric(prob.norm + .pen_weight(pen.weight,length(xdat)) * pk_beta)
 }
 
 
@@ -212,10 +189,12 @@ glme.like = function(par, xdat=xdat, slmgev=slmgev, covinv=covinv,
 #' which minimizes the generalized L-moment distance plus a penalty
 #' (preference) function on the shape parameter.
 #'
-#' @param xdat A numeric vector of data to be fitted.
+#' @param xdat A nonconstant vector of at least six finite observations.
 #' @param ntry Number of attempts for parameter estimation (default 5). Higher
 #'   values increase the chance of finding the global optimum by trying
-#'   different initial conditions.
+#'   different initial conditions. For three or more starts a feasible
+#'   conditional fit at the penalty mode replaces the last random start
+#'   when a mode is available. Use \code{\link{audit_glme}} to check a fit.
 #' @param pen Type of penalty function: Choose among "norm", "beta" (default),
 #'   "ms", "park", "cannon", "cd", and "no" (without penalty function).
 #' @param pen.choice Choice number of penalty function specifying hyperparameters
@@ -233,12 +212,35 @@ glme.like = function(par, xdat=xdat, slmgev=slmgev, covinv=covinv,
 #' @param c0 Half-width of the adaptive beta penalty support (default 0.35).
 #' @param q Optional fixed second shape parameter for the beta penalty. If
 #'   given, the beta penalty support is fixed instead of data-adaptive.
+#'   The stationary objective requires p and q of at least one.
 #' @param show If TRUE, prints the objective value and parameters of each try.
 #' @param method Optimization method passed to \code{\link[stats]{optim}}
-#'   (default "BFGS").
+#'   (default "BFGS") or "profile" for the one-dimensional search.
+#'   For the latter, \code{pen} may also be a vectorized function returning
+#'   one negative log preference per shape. Use positive infinity to exclude
+#'   values. A finite grid can miss a narrow interval or a local minimum.
+#' @param pen.weight Positive multiplier of the negative log preference in
+#'   equation (11) of Shin et al. (2026). The default is 1. Use
+#'   \code{"3/n"} to recompute the weight for each sample, including
+#'   after case deletion, or supply a fixed number. For an unpenalized
+#'   fit use \code{pen="no"}.
+#' @param strict.beta If TRUE, exclude shapes outside the open interval
+#'   of an active built-in beta preference. By default the preference
+#'   outside is \eqn{10^{-100}}, so the cost there also decreases as
+#'   the weight decreases. Inactive adaptive penalties remain constant.
+#'   With strict support a local optimizer may fail at infeasible starts.
+#' @param gridsize Initial profile grid size. Zero is added if necessary.
+#'   The search refines local minima on the grid between -1 + 1e-7 and
+#'   1 - 1e-7. No feasible point or an optimum at a search limit raises
+#'   an error. The arguments ntry, maxit and abstol apply only to optim.
+#' @param covariance "prefix" (default) computes the moments and covariance
+#'   by cumulative sums. "lmoms.cov" uses the equivalent lmomco calculation.
+#'   Set a seed to reproduce the bootstrap fallback (100 resamples).
 #' @param maxit Maximum number of iterations for \code{optim} (default 70).
-#' @param abstol Absolute and relative convergence tolerance for \code{optim}
-#'   (default 1e-5).
+#' @param abstol Nonnegative tolerance for the stationary fit (default 1e-5).
+#'   For methods using \code{reltol}, the relative tolerance on the
+#'   objective is \code{max(abstol^2, .Machine$double.eps)}. An absolute
+#'   cutoff on the objective is inappropriate since it can be negative.
 #'
 #' @details
 #' The equations for the L-moments for LME of the GEVD are
@@ -248,16 +250,39 @@ glme.like = function(par, xdat=xdat, slmgev=slmgev, covinv=covinv,
 #' \deqn{(\underline{\bf \lambda} -\underline{\bf l})^t V^{-1} (\underline{\bf \lambda} -\underline{\bf l}),}
 #' where \eqn{V} is the variance-covariance matrix of the sample L-moments up to the third order.
 #'
+#' The observations are centered and divided by their sample standard
+#' deviation before generating starting values and fitting the model.
+#' The estimates, inverse covariance matrix, log determinant and objective
+#' value are returned in the input units. Multiplying all observations by
+#' a positive constant \eqn{c} changes the objective by \eqn{3\log(c)}
+#' at corresponding parameter values.
+#'
 #' @return The glme.gev function returns a list containing the following elements:
 #' \itemize{
 #'  \item para.glme - The estimated parameters of the Generalized Extreme Value distribution.
 #'  \item para.lme - The L-moment estimates of the parameters.
 #'  \item nllh.glme - The penalized negative log-likelihood of the GLME solution.
+#'    Only returned on successful optimization.
+#'  \item beta.status - For \code{pen = "beta"}, \code{"adaptive"} or
+#'     \code{"fixed"} (if \code{q} is supplied). If the stationary LME
+#'     of shape is at least 0.5 and \code{q} is unspecified, this is
+#'     \code{"constant"}. A warning indicates that the penalty is then
+#'     constant across candidates, even if the optimizer converges.
 #'  \item convergence - 0 if the optimization converged, 5 otherwise.
 #'  \item pen, pen_pen.choice - The penalization method (and choice) used.
 #'  \item p_q - (for beta penalty) The p and q values used.
 #'  \item c1_c2, c0_c1_c2 - (for beta penalty) The hyperparameters used.
 #'  \item mu_std - (for norm penalty) The mu and std values used.
+#'  \item cov.method - "lmoms.cov", "prefix", or "bootstrap" if the original
+#'    covariance was not positive definite or was poorly conditioned.
+#'   \item beta.outside - TRUE when the fitted shape lies outside an active
+#'     beta interval. A finite outside cost can allow this. NA if the
+#'     penalty is inactive, is of another type, or estimation failed.
+#'  \item pen.weight - Numeric multiplier for the fitted sample.
+#'  \item method, sample, spec - Solver, sample statistics and resolved penalty.
+#'  \item attempts - Results by starting value when using optim.
+#'  \item minima, gridsize - Number of brackets refined and requested grid
+#'    size when using the profile solver. See \code{\link{profile.glme}}.
 #'  \item covinv.lmom - The inverse of the covariance matrix of the L-moments.
 #'  \item lcovdet - The log determinant of the covariance matrix.
 #'  \item data - The input data (used by the plot method).
@@ -265,9 +290,10 @@ glme.like = function(par, xdat=xdat, slmgev=slmgev, covinv=covinv,
 #' The object has class \code{"glme"}; see \code{\link{GLmom-methods}}.
 #'
 #' @references
-#' Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2025). Generalized method of
-#' L-moment estimation for stationary and nonstationary extreme value models.
-#' arXiv preprint arXiv:2512.20385. \doi{10.48550/arXiv.2512.20385}
+#' Shin, Y., Shin, Y., Park, J. & Park, J.-S. (2026). Generalized method of
+#' L-moment estimation for hydrological data.
+#' \emph{Hydrological Sciences Journal}, 71(16), 3586-3604.
+#' \doi{10.1080/02626667.2026.2729471}
 #'
 #' @seealso \code{\link{glme.gev11}} for non-stationary GEV estimation,
 #'   \code{\link{ma.gev}} for model averaging estimation,
@@ -288,109 +314,121 @@ glme.like = function(par, xdat=xdat, slmgev=slmgev, covinv=covinv,
 #' # Using Martins-Stedinger penalty
 #' result_ms <- glme.gev(x, ntry = 5, pen = "ms")
 #' print(result_ms$para.glme)
+#' weighted <- glme.gev(x, method="profile", pen.weight="3/n", strict.beta=TRUE)
+#' predict(weighted, c(50,100))
 #'
 #' @export
 glme.gev= function(xdat, ntry=5, pen='beta', pen.choice=1,
                    mu= -0.5, std= 0.2, p=6, c1=3, c2=1,
                    c0=0.35, q=NULL, show=FALSE,
-                   method="BFGS", maxit=70, abstol=1e-5){
-  # updated on 17Apr26 (v2.0.0, revised code of Shin et al.)
-
-  z=list()
-
-  ch= check.penalty(pen=pen, pen.choice=pen.choice, p=p,
-                   c1=c1,c2=c2,mu=mu,std=std)
-  pen= ch$pen
-  if(!is.null(pen.choice)){
-    p= ch$p ; c1 =ch$c1;  c2= ch$c2
-    mu= ch$mu ; std= ch$std
+                   method="BFGS", maxit=70, abstol=1e-5,
+                   covariance=c("prefix", "lmoms.cov"), gridsize=801L,
+                   pen.weight=1, strict.beta=FALSE){
+  method <- match.arg(method, c("BFGS", "profile", "Nelder-Mead", "L-BFGS-B",
+                                "CG", "SANN"))
+  covariance <- match.arg(covariance)
+  use.profile <- method == "profile"
+  if (is.function(pen) && !use.profile)
+    stop("Use method = 'profile' for a custom penalty.")
+  spec <- .stationary_penalty(pen, pen.choice, mu, std, p, c1, c2, c0, q,
+                              pen.weight, strict.beta)
+  if (!.scalar_number(abstol) || abstol < 0) stop("Use a nonnegative abstol.")
+  if (!.scalar_number(ntry) || ntry < 1 || ntry != floor(ntry))
+    stop("ntry must be a positive integer.")
+  if (!.scalar_number(maxit) || maxit < 1 || maxit != floor(maxit))
+    stop("maxit must be a positive integer.")
+  .check_sample(xdat)
+  x <- (xdat - mean(xdat)) / sd(xdat)
+  if (!use.profile) sinit <- init.glme(x, ntry = ntry)
+  P <- .stationary_sample(xdat, covariance)
+  original <- function(par) {
+    c(P$offset + P$unit * par[1], P$unit * par[2], par[3])
   }
-
-  sinit <- init.glme(xdat, ntry=ntry)
-  slmgev = lmoms(xdat, nmom=3)
-
-  z$para.lme= lme= pargev(slmgev)$para
-  conv= nllh= rep(1e6, ntry)
-  para= matrix(NA,ntry,3)
-
-  cov= lmoms.cov(xdat, nmom=3)
-  detc = det(cov)
-
-  if(detc <= 0){    # Bootstrap to calculate cov
-    cov= boot.cov(xdat,BB=100)
-    detc= det(cov)
-  }
-  lcovdet= log(detc)
-  covinv = solve(cov)
-
-  z$covinv.lmom = covinv   # kept for v1.x compatibility
-  z$lcovdet = lcovdet
-
-  # estimating paras using optim
-  for(i in 1:ntry){
-
-    kt <- try(
-      optim(par=as.vector(sinit[i,1:3]), fn=glme.like,
-            method=method,
-            control=list(abstol=abstol, reltol=abstol,
-                         maxit=maxit),
-            xdat=xdat, slmgev=slmgev, covinv=covinv,
-            lcovdet=lcovdet, mu=mu, std=std, lme=lme,
-            pen=pen, p=p, c1=c1, c2=c2, c0=c0, q=q),
-      silent=TRUE)
-
-    if(inherits(kt, "try-error")){
-      nllh[i]= 1e6
-      conv[i]= 5
-      next
+  label <- if (is.function(pen)) "custom" else spec$pen
+  z <- list(para.lme = original(P$lme), cov.method = P$covariance,
+            covinv.lmom = solve(P$V) / P$unit^2,
+            lcovdet = P$logdet + 6 * log(P$unit), method = method,
+            sample = P, spec = spec, pen = label, pen_pen.choice = c(label, pen.choice),
+            data = xdat, convergence = 0, pen.weight = .spec_weight(spec,P))
+  z$control <- list(ntry=ntry,method=method,maxit=maxit,abstol=abstol,
+                    covariance=covariance,gridsize=gridsize)
+  names(z$para.lme) <- c("mu", "sig", "xi")
+  if (label == "beta") {
+    z$beta.status <- .beta_status(P$lme[3], q)
+    b <- .beta_parameters(P$lme[3], spec$p, q, c0, spec$c1, spec$c2)
+    z$p_q <- c(b$p, b$q)
+    z$c1_c2 <- c(spec$c1, spec$c2)
+    z$c0_c1_c2 <- c(c0, spec$c1, spec$c2)
+  } else if (label == "norm") z$mu_std <- c(spec$mu, spec$std)
+  if (use.profile) {
+    grid <- .conditional_gev(P, .shape_grid(gridsize))
+    ans <- .profile_min(P, spec, grid)
+    z$para.glme <- ans$para
+    z$nllh.glme <- ans$value
+    z$minima <- ans$minima
+    z$gridsize <- gridsize
+    if (show) print(ans)
+  } else {
+    tol <- max(abstol^2, .Machine$double.eps)
+    control <- list(maxit = maxit, ndeps = rep(.Machine$double.eps^(1/3), 3))
+    if (method == "L-BFGS-B") {
+      control$factr <- tol / .Machine$double.eps
+    } else {
+      control$abstol <- -Inf
+      control$reltol <- tol
     }
-
-    if( kt$convergence != 0){
-      nllh[i]=10^6
-      conv[i]=5
-    }else{
-      nllh[i]= kt$value
-      conv[i]= 0
-      para[i,]= kt$par
+    # Keep the original two starts. When possible, use a conditional
+    # fit at the penalty mode in place of the last random start.
+    mode <- .mode_anchor(P, spec)
+    if (ntry >= 3 && length(mode) && abs(mode) < 1) {
+      point <- .conditional_gev(P, mode)
+      if (is.finite(point$distance))
+        sinit[ntry,] <- c((point$mu-P$offset)/P$unit, point$sigma/P$unit, mode)
     }
-
-    if(show==TRUE){
-      cat("--- itry, nllh=",i, nllh[i],"\n")
-      cat("--- itry, para=",i, round(kt$par,4),"\n","\n")
+    inv <- solve(P$V)
+    best <- Inf
+    z$attempts <- data.frame(start = seq_len(ntry), code = NA_integer_,
+                             objective = NA_real_, message = "")
+    for (i in seq_len(ntry)) {
+      kt <- tryCatch(
+        optim(par = sinit[i, ], fn = glme.like, method = method, control = control,
+              xdat = x, slmgev = list(lambdas = P$l), covinv = inv,
+              lcovdet = P$logdet, mu = spec$mu, std = spec$std, lme = P$lme,
+              pen = label, p = spec$p, c1 = spec$c1, c2 = spec$c2, c0 = c0, q = q,
+              pen.weight = z$pen.weight, strict.beta = strict.beta),
+        error = identity)
+      if (inherits(kt, "error")) {
+        z$attempts$message[i] <- conditionMessage(kt)
+        next
+      }
+      z$attempts$code[i] <- kt$convergence
+      z$attempts$objective[i] <- kt$value + 3 * log(P$unit)
+      if (kt$convergence == 0 && is.finite(kt$value) && kt$value < min(best, 1e8) &&
+          kt$par[2] > 0 && abs(kt$par[3]) < 1) {
+        best <- kt$value
+        z$para.glme <- original(kt$par)
+        z$nllh.glme <- z$attempts$objective[i]
+      }
+      if (show) print(z$attempts[i, ])
     }
-  } #for
-
-  if(all(nllh >= 10^5)) {
-    message("-- No solution found in optim at glme.gev")
-    z$para.glme = z$para.lme
-    z$convergence = 5
-    z$pen = pen
-    z$data = xdat
-    class(z) = "glme"
-    return(z)
+    if (is.finite(best) && length(mode) && abs(mode) < 1) {
+      alt <- .conditional_gev(P,mode)$distance + .cost(mode,P,spec) + P$constant
+      if (is.finite(alt) && alt + 1e-6 < z$nllh.glme)
+        warning("A better point exists at the penalty mode. Check audit_glme() ",
+                "or refit with method = 'profile'.", call.=FALSE)
+    }
+    if (!is.finite(best)) {
+      message("Optimization failed. Returning the L-moment estimates.")
+      z$para.glme <- z$para.lme
+      z$convergence <- 5
+    }
   }
-  istar= which.min(nllh)
-  z$para.glme = para[istar,]
-  z$nllh.glme = nllh[istar]
-  z$convergence = conv[istar]
-
-  names(z$para.lme) <- names(z$para.glme) <- c("mu","sig","xi")
-  z$pen = pen                          # kept for v1.x compatibility
-  z$pen_pen.choice = c(pen, pen.choice)
-
-  if(pen=="beta"){
-    ww = pk.beta(para= z$para.glme, lme.center=lme, p=p,
-                 c0=c0, c1=c1, c2=c2, q=q)
-    z$p_q= c(ww$p, ww$q)
-    z$c1_c2=c(c1,c2)                   # kept for v1.x compatibility
-    z$c0_c1_c2=c(c0,c1,c2)
-
-  }else if(pen=="norm"){
-    z$mu_std = c(mu, std)
-  }
-  z$data = xdat
-  class(z) = "glme"
-  return(z)
+  z$beta.outside <- if (z$convergence == 0)
+    .outside_beta(z$para.glme[3],P$lme[3],spec) else NA
+  .check_outside(z$beta.outside)
+  names(z$para.glme) <- names(z$para.lme)
+  class(z) <- "glme"
+  z
 }
 
 
@@ -433,80 +471,16 @@ pargev.kfix= function (lmom, kfix= 0.1, checklmom = TRUE, ...)
 
   # modified from 'pargev' function in lmomco package
 
-  para <- rep(NA, 3)
-  names(para) <- c("xi", "alpha", "kappa")
-  SMALL <- 1e-05
-  EPS <- 1e-06
-  MAXIT <- 20
-  EU <- 0.57721566
-  DL2 <- 0.69314718
-  DL3 <- 1.0986123
-  A0 <- 0.2837753
-  A1 <- -1.21096399
-  A2 <- -2.50728214
-  A3 <- -1.13455566
-  A4 <- -0.07138022
-  B1 <- 2.06189696
-  B2 <- 1.31912239
-  B3 <- 0.25077104
-  C1 <- 1.59921491
-  C2 <- -0.48832213
-  C3 <- 0.01573152
-  D1 <- -0.64363929
-  D2 <- 0.08985247
-  if (length(lmom$L1) == 0) {
-    lmom <- lmorph(lmom)
-  }
-  if (checklmom & !are.lmom.valid(lmom)) {
+  if (!.scalar_number(kfix) || kfix <= -1)
+    stop("The fixed shape must be finite and greater than -1.")
+  if (!length(lmom$L1)) lmom <- lmorph(lmom)
+  if (checklmom && !are.lmom.valid(lmom)) {
     warning("L-moments are invalid")
-    return()
+    return(NULL)
   }
-  T3 <- lmom$TAU3
-  if (T3 > 0) {
-    Z <- 1 - T3
-    G <- (-1 + Z * (C1 + Z * (C2 + Z * C3)))/(1 + Z * (D1 +
-                                                         Z * D2))
-    if (abs(G) < SMALL) {
-      para[3] <- 0
-      para[2] <- lmom$L2/DL2
-      para[1] <- lmom$L1 - EU * para[2]
-      return(list(type = "gev", para = para))
-    }
-  }
-  else {
-    G <- (A0 + T3 * (A1 + T3 * (A2 + T3 * (A3 + T3 * A4))))/(1 +
-                                                               T3 * (B1 + T3 * (B2 + T3 * B3)))
-    if (T3 >= -0.8) {
-    }
-    else {
-      if (T3 <= -0.97)
-        G <- 1 - log(1 + T3)/DL2
-      T0 <- (T3 + 3) * 0.5
-      CONVERGE <- FALSE
-      for (it in seq(1, MAXIT)) {
-        X2 <- 2^-G
-        X3 <- 3^-G
-        XX2 <- 1 - X2
-        XX3 <- 1 - X3
-        T <- XX3/XX2
-        DERIV <- (XX2 * X3 * DL3 - XX3 * X2 * DL2)/(XX2 *
-                                                      XX2)
-        GOLD <- G
-        G <- G - (T - T0)/DERIV
-        if (abs(G - GOLD) <= EPS * G)
-          CONVERGE <- TRUE
-      }
-      if (CONVERGE == FALSE) {
-        warning("Noconvergence---results might be unreliable")
-      }
-    }
-  }
-
-  para[3]=kfix
-  G = kfix
-
-  GAM <- exp(lgamma(1 + G))
-  para[2] <- lmom$L2 * G/(GAM * (1 - 2^(-G)))
-  para[1] <- lmom$L1 - para[2] * (1 - GAM)/G
-  return(list(type = "gev", para = para, source = "pargev"))
+  f <- .gev_factors(kfix)
+  scale <- lmom$L2 / f$factor
+  para <- c(lmom$L1 + scale * f$delta, scale, kfix)
+  names(para) <- c("xi", "alpha", "kappa")
+  list(type = "gev", para = para, source = "pargev")
 }

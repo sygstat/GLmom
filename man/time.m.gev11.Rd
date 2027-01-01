@@ -4,7 +4,7 @@
 \alias{time.m.gev11}
 \title{Time-varying moment step of the GN16 method}
 \usage{
-\method{time}{m.gev11}(qmax = NULL, orig.para = NULL, rob = FALSE)
+\method{time}{m.gev11}(qmax = NULL, orig.para = NULL, rob = FALSE, time = seq_along(qmax))
 }
 \arguments{
 \item{qmax}{Pseudo-maxima series from \code{\link{make.qmax.gev11}}.}
@@ -12,6 +12,8 @@
 \item{orig.para}{Parameter vector (mu0, mu1, sigma0, sigma1, xi).}
 
 \item{rob}{If TRUE, uses robust regression for the location trend.}
+
+\item{time}{Observed time indices.}
 }
 \value{
 A list with para.gado.org and para.gado.mdfy.

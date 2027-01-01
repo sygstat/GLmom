@@ -30,13 +30,17 @@ S3method(print, magev)
 S3method(summary, magev)
 S3method(plot, magev)
 
-# Shin et al. (2025b) compatibility functions
+# Shin et al. (2025) compatibility functions
 export(nsgev)
 export(gado.prop_11)
 export(quagev.NS)
 
 # Shin et al. (2026) Model Averaging function
 export(ma.gev)
+export(gev_ma)
+export(gumbel_slopes)
+S3method(predict, gevma)
+S3method(print, gevma)
 
 # MAGEV Plotting functions
 export(magev.ksensplot)
@@ -63,3 +67,44 @@ importFrom("ismev", "gev.fit")
 importFrom("Rsolnp", "solnp")
 importFrom("zoo", "rollmean")
 importFrom("graphics", "plot", "abline", "text", "par", "axis", "lines", "points")
+
+importFrom("stats", "profile", "predict")
+S3method(profile, glme)
+S3method(plot, glme_profile)
+S3method(predict, glme)
+S3method(predict, glme11)
+S3method(predict, lme11)
+S3method(predict, magev)
+export(sensitivity)
+S3method(sensitivity, glme)
+S3method(sensitivity, glme11)
+export(compare_ma)
+export(audit_glme)
+
+# Covariate regression, extrapolation and horizon risk
+export(lme.gev)
+export(gev_support)
+S3method(print, lmegev)
+S3method(predict, lmegev)
+export(gev_bootstrap)
+export(gev_risk)
+export(gev_risk_difference)
+export(gev_design)
+export(gev_extrapolation)
+
+export(gev_regression)
+export(gev_roots)
+importFrom("stats", "coef")
+S3method(coef, gevreg)
+S3method(predict, gevreg)
+S3method(print, gevreg)
+S3method(print, glmegev)
+export(gev_validate)
+export(compare_validation)
+export(gev_scenarios)
+export(gev_selection)
+export(gev_horizon)
+export(gev_ensemble)
+
+export(gev_vintage)
+export(gev_forward)
