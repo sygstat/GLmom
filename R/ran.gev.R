@@ -112,6 +112,13 @@ ran.gev_all= function(nsample, para, model=NULL){
   return(rns)
 }
 
+# Standardized GEV quantile in the package's shape convention.
+gev.quantile.factor <- function(f, xi) {
+  log_y <- log(-log(f))
+  if (isTRUE(xi == 0)) return(-log_y)
+  -expm1(xi * log_y) / xi
+}
+
 #----------------------------------------------------
 #' Quantile function for non-stationary GEV models
 #'
@@ -160,7 +167,7 @@ quagev.NS= function(f=NULL, para=NULL, nsample=NULL, model=NULL){
     sp=set.para.model(para,model)
 
     xi= sp$xi
-    zpc= (1- (-log(f))^xi) /xi
+    zpc= gev.quantile.factor(f, xi)
     vec = sp$mu[1] + sp$mu[2]*year[1:ns] +sp$mu[3]*(year[1:ns]^2)
 
     for(iq in 1:numq){
@@ -214,7 +221,7 @@ qns.gev_all= function(Tp=NULL, para=NULL, year=NULL, model=NULL){
   sp=set.para.model(para,model)
 
   xi= sp$xi
-  zpc= (1- ( -log(1-(1/Tp) ) )^xi ) /xi
+  zpc= gev.quantile.factor(1-1/Tp, xi)
   zpT[1:ns] = sp$mu[1] + sp$mu[2]*year[1:ns] +sp$mu[3]*year2[1:ns]
   zpT[1:ns] = zpT[1:ns]+ zpc* exp( sp$sig[1] +sp$sig[2]*year[1:ns] )
 
