@@ -2,7 +2,7 @@
 #' GLmom Package - Example 4: Compatibility Functions
 #' =============================================================================
 #' This script demonstrates the compatibility functions nsgev() and
-#' gado.prop_11() that follow the methodology in Shin et al. (2025b).
+#' gado.prop_11() that follow the methodology in Shin et al. (2025).
 #'
 #' Since v2.0.0, gado.prop_11() is deprecated: the proposed method is
 #' available as lme.gev11(), and the auxiliary methods as strup.gev11()
@@ -13,7 +13,7 @@
 #' - nsgev(): Simple wrapper returning only the proposed estimates
 #' - gado.prop_11(): Comprehensive output comparing multiple methods (deprecated)
 #'
-#' Reference: Shin et al. (2025b). Building nonstationary extreme value model
+#' Reference: Shin et al. (2025). Building nonstationary extreme value model
 #'            using L-moments. Journal of the Korean Statistical Society, 54.
 #' =============================================================================
 
@@ -124,7 +124,7 @@ cat("\n--- 5. Function selection guide ---\n")
 
 cat("
 Use lme.gev11() when:
-  - You want the proposed L-moment method of Shin et al. (2025b)
+  - You want the proposed L-moment method of Shin et al. (2025)
   - (nsgev() is an equivalent v1.x-compatible wrapper)
 
 Use strup.gev11() / GN16.gev11() when:

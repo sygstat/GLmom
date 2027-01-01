@@ -4,12 +4,12 @@ Reproducible examples for the GLmom R package demonstrating Generalized L-Moment
 
 ## Quick Start
 
-```r
-# Install package (if not already installed)
-remotes::install_github("sygstat/GLmom")
+Install the [development version of GLmom](../README.md#installation)
+to run all ten examples. In R, set the working directory to the
+`examples` folder and run
 
+```r
 # Run all examples
-setwd("path/to/GLmom/examples")
 source("00_run_all_examples.R")
 
 # Or run individual examples
@@ -23,8 +23,13 @@ source("01_stationary_gev.R")
 | `01_stationary_gev.R` | Stationary GEV estimation with penalty functions | `glme.gev()` |
 | `02_nonstationary_gev11.R` | Non-stationary GEV with time-varying parameters | `glme.gev11()` |
 | `03_model_averaging.R` | Model averaging for high quantile estimation | `ma.gev()` |
-| `04_compatibility_functions.R` | Shin et al. (2025b) methodology wrappers | `nsgev()`, `gado.prop_11()` |
+| `04_compatibility_functions.R` | Shin et al. (2025) methodology wrappers | `nsgev()`, `gado.prop_11()` |
 | `05_magev_diagnostics.R` | MAGEV diagnostic plots and new datasets | `magev.ksensplot()`, `magev.qqplot()`, `magev.rlplot()` |
+| `06_endpoint_sensitivity.R` | Fit, perturb and refit the same conditional quantile | `gev_support()`, `gev_bootstrap()` |
+| `07_validation_refit.R` | Compare the effects of omitting a loss and omitting an observation | `gev_validate()`, `compare_validation()` |
+| `08_root_sensitivity.R` | Examine the choice of solution in simulation and refitting | `gev_roots()`, `gev_support()` |
+| `09_regression_average.R` | Compare a changing scale with a constant one on the same years | `gev_ma()`, `gumbel_slopes()`, `gev_horizon()` |
+| `10_paired_changes.R` | Estimate changes and refit all methods on each sample | `gev_regression()`, `gev_bootstrap()`, `gev_validate()` |
 | `00_run_all_examples.R` | Run all examples sequentially | - |
 
 ## Example 1: Stationary GEV
@@ -90,7 +95,7 @@ result$qua.remle2  # REMLE (mean + L-scale constraints) quantiles
 
 ## Example 4: Compatibility Functions
 
-Demonstrates simplified interfaces for Shin et al. (2025b) methodology:
+Demonstrates simplified interfaces for Shin et al. (2025) methodology:
 - `nsgev()`: Returns only proposed L-moment estimates
 - `gado.prop_11()`: Returns estimates from WLS, GN16, and proposed methods
 
@@ -133,20 +138,39 @@ zx <- ma.gev(bangkok[,1], quant = ff, weight = 'like1',
 magev.rlplot(par = zx$surr$par, se.vec = zx$ranw.se.ma, data = bangkok[,1])
 ```
 
+## Example 6 and the 2.5.0 development build
+
+Run `source("06_endpoint_sensitivity.R")` in the examples directory. The
+upper endpoint can round to the observed value. Compare a plausible
+measurement change with deletion, keeping the prediction target fixed.
+The example is a model check. A large deletion effect does not establish
+that an observation is wrong. The simulation requires fixed covariates
+and independent observations.
+
+## Example 7 and the Fremantle data
+
+Run `source("07_validation_refit.R")` to compare LME and GLME with the
+Martins–Stedinger penalty. How much does the loss for 1909 affect the
+mean loss? How much does the observation for 1909 affect the estimates
+for the other years? For the first calculation, omit the loss from the
+average. For the second, repeat the analysis with 1909 excluded from
+each training sample. The results depend on the return period. The SOI
+is assumed known for each year under consideration.
+
 ## Datasets
 
 | Dataset | Description | n | Source |
 |---------|-------------|---|--------|
-
+| `fremantle` | Annual maximum sea levels and SOI, Fremantle, Australia | 86 | `ismev` |
 | `PhliuAgromet` | Thai meteorological data | 40 | Phliu Agrometeorological Station |
 | `bangkok` | Annual max daily rainfall, Bangkok, Thailand | 58 | Thai Meteorological Department (TMD) |
 | `haenam` | Annual max daily rainfall, Haenam, South Korea | 52 | Korea Meteorological Administration (KMA) |
 
 ## References
 
-- Shin, Y., Shin, Y., Park, J., & Park, J.-S. (2025a). Generalized method of L-moment estimation for stationary and nonstationary extreme value models. *arXiv:2512.20385*
+- Shin, Y., Shin, Y., Park, J., & Park, J.-S. (2026). Generalized method of L-moment estimation for hydrological data. *Hydrological Sciences Journal*, 71(16), 3586-3604. https://doi.org/10.1080/02626667.2026.2729471
 
-- Shin, Y., Shin, Y., & Park, J.-S. (2025b). Building nonstationary extreme value model using L-moments. *Journal of the Korean Statistical Society*, 54, 947-970.
+- Shin, Y., Shin, Y., & Park, J.-S. (2025). Building nonstationary extreme value model using L-moments. *Journal of the Korean Statistical Society*, 54, 947-970. https://doi.org/10.1007/s42952-025-00325-3
 
 - Shin, Y., Shin, Y., & Park, J. S. (2026). Model averaging with mixed criteria for estimating high quantiles of extreme values: Application to heavy rainfall. *Stochastic Environmental Research and Risk Assessment*, 40(2), 47. https://doi.org/10.1007/s00477-025-03167-x
 

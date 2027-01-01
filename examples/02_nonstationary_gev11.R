@@ -12,9 +12,10 @@
 #'   xi = constant
 #'
 #' References:
-#'   Shin et al. (2025a). Generalized method of L-moment estimation for
-#'     stationary and nonstationary extreme value models. arXiv:2512.20385.
-#'   Shin et al. (2025b). Building nonstationary extreme value model
+#'   Shin et al. (2026). Generalized method of L-moment estimation for
+#'     hydrological data. Hydrological Sciences Journal, 71(16), 3586-3604.
+#'     https://doi.org/10.1080/02626667.2026.2729471
+#'   Shin et al. (2025). Building nonstationary extreme value model
 #'     using L-moments. Journal of the Korean Statistical Society, 54.
 #' =============================================================================
 
@@ -22,7 +23,7 @@
 library(GLmom)
 
 # Load example data: 40 years of annual maximum daily precipitation at the
-# Phliu Agrometeorological Station, Thailand (used in Shin et al. 2025a)
+# Phliu Agrometeorological Station, Thailand
 data(PhliuAgromet)
 x <- PhliuAgromet$prec
 years <- PhliuAgromet$year
@@ -54,7 +55,7 @@ cat("  xi =", round(result$para.glme[5], 4), "(shape parameter)\n")
 # Pure L-moment estimates: use lme.gev11() (v2.0.0; formerly gado.prop_11)
 set.seed(123)
 lme_res <- lme.gev11(x, ntry = 10)
-cat("\nPure L-moment estimates (lme.gev11, Shin et al. 2025b method):\n")
+cat("\nPure L-moment estimates (lme.gev11, Shin et al. 2025 method):\n")
 cat("  mu0 =", round(lme_res$lme.gev11[1], 4), "\n")
 cat("  mu1 =", round(lme_res$lme.gev11[2], 4), "\n")
 cat("  sigma0 =", round(lme_res$lme.gev11[3], 4), "\n")

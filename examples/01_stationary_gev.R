@@ -4,9 +4,9 @@
 #' This script demonstrates stationary GEV parameter estimation using glme.gev()
 #' with various penalty functions.
 #'
-#' Reference: Shin et al. (2025a). Generalized method of L-moment estimation
-#'            for stationary and nonstationary extreme value models.
-#'            arXiv:2512.20385
+#' Reference: Shin et al. (2026). Generalized method of L-moment estimation
+#'            for hydrological data. Hydrological Sciences Journal, 71(16),
+#'            3586-3604. https://doi.org/10.1080/02626667.2026.2729471
 #' =============================================================================
 
 # Load package
